@@ -104,6 +104,28 @@ const goPage = (p, y) => { p = Math.max(1, Math.min(B.P.n, p)); if (stage.flat) 
 function next(d) {
   if (stage.single) { const k = cur(), p = 2 * k + (stage.side > 0 ? 1 : 0) + d; if (p < 1 || p > B.P.n) return; stage.zoom > 1 && stage.pan.set(0, stage.pan.y); goPage(p); } else goK(cur() + d);
 }
+// Cosa c'è da aprire in quel punto: prima nastro e bollini, poi i segni, preferendo quelli con una nota.
+function noteAt(p, h, only) {
+  if (!p || p < 1 || p > B.P.n) return null; const l = B.P.ann[p] || [], bm = B.P.bookmark(p); if (bm && onRibbon(h.x, h.y, B.P.aspect, h.right)) return bm;
+  let best = null, d = .028; for (const o of l) if (noted(o)) { const [x, y] = B.P.badgeAt(o, p), q = Math.hypot(h.x - x, h.y - y); if (q < d) { d = q; best = o; } } if (best || only) return best;
+  const hit = l.filter(o => hits(o, h.x, h.y, .006)), top = hit.at(-1); return top?.t === 'text' ? top : hit.findLast(noted) || top || null;
+}
+const openNote = (o, p, x, y, h) => o.t === 'text' ? openText(o, p, x, y, h) : memo(o, p, x, y + 20);
+// Punto dello schermo in cui si vede (x, y) della pagina p, cercato per approssimazioni.
+function locate(p, x, y) {
+  const s = stage, r = s.cv.getBoundingClientRect(); let best = null, cx = r.left + r.width / 2, cy = r.top + r.height / 2, w = r.width / 2, h = r.height / 2;
+  for (let n = 0; n < 5; n++) { const N = n ? 3 : 10, ox = cx, oy = cy; for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) { const X = ox + w * i / N, Y = oy + h * j / N, q = s.pick(X, Y); if (!q || (q.p ?? 2 * s.k + (q.right ? 1 : 0)) !== p) continue; const e = Math.hypot(q.x - x, q.y - y); if (!best || e < best.e) { best = { e, X, Y }; cx = X; cy = Y; } } if (!best) return null; w /= N * .8; h /= N * .8; }
+  return best;
+}
+let revealing = 0;
+// Dall'elenco: va alla pagina, aspetta che sia ferma e apre la nota accanto al suo segno.
+async function reveal(o, p, y) {
+  const run = ++revealing, book = B; goPage(p, y); let was = null; const r = o.r?.at(-1), a = o.t === 'text' ? [o.x + o.w / 2, o.y + .01] : r ? [r[0] + r[2] / 2, r[1] + r[3]] : Array.isArray(o.p) ? o.p[o.p.length >> 1] : [B.P.aspect / 2, .06];
+  for (let i = 0; i < 40; i++) {
+    await new Promise(f => setTimeout(f, 90)); if (run !== revealing || B !== book) return; if (stage.turn) continue;
+    const q = locate(p, ...a); if (q && was && Math.hypot(q.X - was.X, q.Y - was.Y) < 3) return openNote(o, p, q.X, q.Y, { x: a[0], y: a[1] }); was = q;
+  }
+}
 function wire(s) {
   const cv = s.cv, ptr = new Map(); let g = null, lastTap = 0, whAt = 0, zt;
   const zoomed = () => { clearTimeout(zt); zt = setTimeout(() => { if (B) { load(cur()); mode(); } }, 220); mode(); };
@@ -113,19 +135,21 @@ function wire(s) {
     if (!B || e.button) return; if (s.flat) { const r = cv.getBoundingClientRect(); if (e.clientX - r.left > cv.clientWidth || e.clientY - r.top > cv.clientHeight) return; } closePops(); const writing = M?.o.t === 'text'; closeMemo(); try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptr.size === 2) { cancelInk(); if (g?.t === 'turn') s.release(false); const [a, b] = [...ptr.values()]; g = { t: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: s.zoom, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
     if (ptr.size > 2) return;
-    const h = s.turn ? null : s.pick(e.clientX, e.clientY);
+    const h = s.turn ? null : s.pick(e.clientX, e.clientY); revealing++;
     if (tool === 'text' && h) {
       const p = page(h); if (p < 1 || p > B.P.n) return; const o = (B.P.ann[p] || []).findLast(a => a.t === 'text' && hits(a, h.x, h.y, .008));
+      const note = o ? null : noteAt(p, h, true); if (note) { g = { t: 'note', o: note, p, h }; return; }
       if (!o && writing) { g = null; return; } // il primo tocco fuori chiude soltanto
       g = { t: 'text', p, o, h, last: h, was: o && { ...o }, grow: o && h.x > o.x + o.w - .02 }; return;
     }
-    if (tool && h) { const p = page(h); if (p < 1 || p > B.P.n) return; g = tool === 'eraser' ? { t: 'erase', p, del: [] } : { t: 'ink', p, right: h.right }; if (g.t === 'ink') { g.a = TEXT.includes(tool) ? B.P.caret(p, h.x, h.y, .02) : null; B.P.rec(p).live = g.a === null ? { t: tool, p: [[h.x, h.y]] } : { t: tool, ...B.P.range(p, g.a, g.a) }; B.P.compose(B.P.rec(p)); } else erase(h); return; }
+    if (tool && h) { const p = page(h); if (p < 1 || p > B.P.n) return; g = tool === 'eraser' ? { t: 'erase', p, del: [] } : { t: 'ink', p, right: h.right, x: e.clientX, y: e.clientY, tap: noteAt(p, h, !TEXT.includes(tool)), h }; if (g.t === 'ink') { g.a = TEXT.includes(tool) ? B.P.caret(p, h.x, h.y, .02) : null; B.P.rec(p).live = g.a === null ? { t: tool, p: [[h.x, h.y]] } : { t: tool, ...B.P.range(p, g.a, g.a) }; B.P.compose(B.P.rec(p)); } else erase(h); return; }
     g = { t: 'maybe', x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, h, at: e.timeStamp };
   });
   const erase = h => { const l = B.P.ann[g.p] || [], hit = l.filter(q => hits(q, h.x, h.y, q.r ? .002 : .011)); if (hit.length) { g.del.push(...hit); B.P.ann[g.p] = l.filter(q => !hit.includes(q)); B.P.compose(B.P.rec(g.p)); } };
   const cancelInk = () => { if (g?.t === 'text') { if (g.o) Object.assign(g.o, g.was); const r = B.P.rec(g.p); r.live = null; B.P.compose(r); } else if (g?.t === 'ink') { const r = B.P.rec(g.p); r.live = null; B.P.compose(r); } else if (g?.t === 'erase') endErase(); };
   const endErase = () => { if (g.del.length) commit({ p: g.p, add: [], del: g.del }, true); };
   cv.addEventListener('pointermove', e => {
+    if (B && !ptr.size && !e.buttons && e.pointerType === 'mouse') { const h = s.turn ? null : s.pick(e.clientX, e.clientY); cv.style.cursor = h && tool !== 'eraser' && noteAt(page(h), h, !!tool && !TEXT.includes(tool)) ? 'pointer' : ''; }
     if (!ptr.has(e.pointerId) || !g || !B) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (g.t === 'pinch') { if (ptr.size < 2) return; const [a, b] = [...ptr.values()], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; s.zoomTo(g.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / g.d, ...m); if (s.zoom > 1) s.panBy(m[0] - g.m[0], m[1] - g.m[1]); g.m = m; zoomed(); return; }
     if (g.t === 'ink') {
@@ -155,6 +179,8 @@ function wire(s) {
   });
   const up = e => {
     if (!ptr.delete(e.pointerId) || !g || !B) return; const q = g; if (q.t === 'pinch') { if (!ptr.size) g = null; return; }
+    if (q.t === 'note') { g = null; if (e.type === 'pointerup') openNote(q.o, q.p, e.clientX, e.clientY, q.h); return; }
+    if (q.t === 'ink' && q.tap && e.type === 'pointerup' && Math.hypot(e.clientX - q.x, e.clientY - q.y) < 7) { const r = B.P.rec(q.p); r.live = null; B.P.compose(r); g = null; openNote(q.tap, q.p, e.clientX, e.clientY, q.h); return; }
     if (q.t === 'ink') { const r = B.P.rec(q.p), l = r.live; r.live = null; if (l && e.type !== 'pointercancel') { const o = l.r ? { t: l.t, r: l.r, q: l.q } : { t: l.t, p: l.view || l.p }; commit({ p: q.p, add: [o], del: [] }); if (TEXT.includes(l.t)) memo(o, q.p, e.clientX, e.clientY + 22); } else B.P.compose(r); }
     else if (q.t === 'erase') endErase();
     else if (q.t === 'text') {
@@ -167,8 +193,8 @@ function wire(s) {
     else if (q.t === 'turn') { const v = Math.abs(e.clientX - q.x) / Math.max(1, e.timeStamp - q.at); s.release(e.type === 'pointerup' && ((s.turn?.p || 0) > .3 || (v > .5 && s.turn?.p > .04))); }
     else if (q.t === 'swipe') { if (Math.abs(e.clientX - q.x) > 40) next(e.clientX < q.x ? 1 : -1); }
     else if (q.t === 'maybe' && e.type === 'pointerup') {
-      const hp = q.h && page(q.h), o = hp && (B.P.ann[hp] || []).findLast(a => { if (hits(a, q.h.x, q.h.y, .006)) return true; const [x, y] = B.P.badgeAt(a, hp); return noted(a) && Math.hypot(q.h.x - x, q.h.y - y) < .022; }), bm = hp && B.P.bookmark(hp);
-      if (bm && onRibbon(q.h.x, q.h.y, B.P.aspect, q.h.right)) memo(bm, hp, e.clientX, e.clientY + 20); else if (o?.t === 'text') openText(o, hp, e.clientX, e.clientY, q.h); else if (o) memo(o, hp, e.clientX, e.clientY + 20);
+      const hp = q.h && page(q.h), o = hp && noteAt(hp, q.h);
+      if (o) openNote(o, hp, e.clientX, e.clientY, q.h);
       else if (e.timeStamp - lastTap < 320) { lastTap = 0; toggleZoom(e.clientX, e.clientY); }
       else { lastTap = e.timeStamp; if (s.zoom === 1 && !tool && !s.flat) { const f = q.h ? q.h.x / s.spec.w : -1, edge = q.h && (q.h.right ? f > .8 ? 1 : 0 : f < .2 ? -1 : 0); if (edge) { lastTap = 0; next(edge); } } }
     }
@@ -268,7 +294,7 @@ function voice(v, ondel) {
   bar.onclick = e => { if (playing?.b === b) { const r = bar.getBoundingClientRect(); playing.a.currentTime = (e.clientX - r.left) / r.width * v.d; } };
   return el('div', { className: 'vo' }, b, bar, t, ...(ondel ? [ico('bin', 'Elimina la nota vocale', ondel, 'x')] : [el('span', { textContent: ' ' })]));
 }
-function item(o, p, label) { const d = el('div', { className: 'it' }, row(label, p, 0, o.r ? o.r[0][1] : o.y ?? (Array.isArray(o.p) ? o.p[0][1] : undefined))); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note })); for (const v of o.v || []) d.append(voice(v)); return d; }
+function item(o, p, label) { const go = () => { if (innerWidth < 900) $('side').hidden = true; reveal(o, p, o.r ? o.r[0][1] : o.y ?? (Array.isArray(o.p) ? o.p[0][1] : undefined)); }, b = row(label, p); b.onclick = go; const d = el('div', { className: 'it' }, b); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note, onclick: go })); for (const v of o.v || []) d.append(voice(v)); return d; }
 function memo(o, p, x, y, more) { stopRec(); closeMemo(); M = { o, p, x, y, ...more }; paintMemo(); }
 // La scheda sta sotto la casella, o sopra se in basso non c'è posto: ciò che scrivi resta visibile.
 function openText(o, p, x, y, h, fresh) { const u = stage.pageHeightPx() / Math.min(devicePixelRatio || 1, 2); memo(o, p, x, y + (o.y + textBox(o).h - h.y) * u + 34, { up: y - (h.y - o.y) * u - 14, fresh, was: { ...o } }); $('memo').querySelector('textarea').focus({ preventScroll: true }); }
@@ -290,7 +316,7 @@ function paintMemo() {
   const rec = el('button', { className: 'rec' + (R ? ' on' : ''), title: 'R', onclick: () => R ? stopRec() : record() }, ...(R ? [el('span', { textContent: 'Ferma' }), el('s'), el('time', { textContent: '0:00' })] : [el('span', { textContent: 'Registra nota vocale' })]));
   m.replaceChildren(...(tx ? textFields() : o.q ? [el('blockquote', { textContent: '«' + o.q + '»' })] : bm ? [el('blockquote', { textContent: 'Segnalibro, pagina ' + p })] : []), ...(o.v || []).map(v => voice(v, () => { o.v = o.v.filter(q => q !== v); redraw(p); save(); paintMemo(); side(); })), rec, ...(tx ? [] : [ta]),
     el('div', { className: 'acts' }, el('button', { textContent: bm ? 'Togli segnalibro' : tx ? 'Cancella casella' : 'Cancella segno', onclick: () => { stopRec(true); if (tx && M.fresh) { o.txt = ''; closeMemo(); return; } if (bm) { B.b.marks = B.b.marks.filter(q => q !== o); redraw(p); mode(); save(); } else commit({ p, add: [], del: [o] }); closeMemo(); } }), el('button', { textContent: 'Fatto', onclick: () => { stopRec(); closeMemo(); } })));
-  const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; m.style.top = Math.max(64, y + h > innerHeight - 84 ? (up ?? y - 70) - h : y) + 'px';
+  const w = m.offsetWidth, h = m.offsetHeight; const L = !$('side').hidden && innerWidth >= 900 ? $('side').getBoundingClientRect().right + 12 : 12; m.style.left = Math.max(L, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; m.style.top = Math.max(64, y + h > innerHeight - 84 ? (up ?? y - 70) - h : y) + 'px';
 }
 function closeMemo() { if (!M) return; stopRec(); const { o } = M; if (o.t === 'text') endText(M); if (o.note !== undefined) { o.note = o.note.trim(); if (!o.note) delete o.note; } M = null; hush(); if ($('memo').contains(document.activeElement)) stage.cv.focus({ preventScroll: true }); $('memo').hidden = true; side(); }
 let asking = false; // in attesa del permesso per il microfono
