@@ -6,7 +6,9 @@ Un lettore di PDF che sembra un libro vero: scaffale, pagine che si voltano, luc
 
 ## Usarlo
 
-Scarica `Leggio.html` e aprilo in Chrome o Edge. Trascina un PDF nella finestra.
+Aprilo online: **https://youtrustshop-dot.github.io/leggio/**
+
+Oppure scarica `Leggio.html` e aprilo in Chrome o Edge. Trascina un PDF nella finestra.
 
 - **Evidenzia e sottolinea** seguendo le righe del testo, a parole intere. Sulle scansioni senza testo il tratto è a mano libera.
 - **Segnalibri** a nastro, con un nome.
