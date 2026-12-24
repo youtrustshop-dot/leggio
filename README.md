@@ -11,6 +11,7 @@ Aprilo online: **https://youtrustshop-dot.github.io/leggio/**
 Oppure scarica `Leggio.html` e aprilo in Chrome o Edge. Trascina un PDF nella finestra.
 
 - **Evidenzia e sottolinea** seguendo le righe del testo, a parole intere. Sulle scansioni senza testo il tratto è a mano libera.
+- **Caselle di testo** da scrivere sulla pagina, spostare, allargare e colorare, anche su foglietto giallo.
 - **Segnalibri** a nastro, con un nome.
 - **Note scritte e vocali** su ogni segno e segnalibro. `R` avvia e ferma la registrazione.
 - **Vista libro o solo PDF:** pagine 3D, oppure pagine bianche in colonna. I segni sono gli stessi. `V` passa dall'una all'altra.
@@ -22,6 +23,7 @@ Oppure scarica `Leggio.html` e aprilo in Chrome o Edge. Trascina un PDF nella fi
 | --- | --- |
 | `←` `→` | volta pagina |
 | `1`–`6` | stilografica, matita, giallo, rosa, sottolinea, gomma |
+| `T` | casella di testo |
 | `B` / `R` | segnalibro / nota vocale |
 | `Z`, doppio clic | avvicina |
 | `Ctrl+F` | cerca nel libro |

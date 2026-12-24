@@ -31,10 +31,29 @@ function paperGrain() {
 export const PAPERS = { avorio: '#fbf1dc', bianca: '#fdfcf8', antica: '#f0dcb4' };
 export const TOOLS = {
   pen: { w: .0024, c: '#1d2a5c' }, pencil: { w: .0021, c: '#4a4744', a: .72 },
-  yellow: { w: .021, c: '#ffe940', m: 1 }, pink: { w: .021, c: '#ff93c4', m: 1 }, under: { w: .0028, c: '#c0281c' }
+  yellow: { w: .021, c: '#ffe940', m: 1 }, pink: { w: .021, c: '#ff93c4', m: 1 }, under: { w: .0028, c: '#c0281c' }, text: { w: 0, c: '#1d2a5c' }
 };
+// Casella di testo: x, y, w, s (corpo) in altezze di pagina, c colore, bg foglietto, txt.
+export const INKS = { blu: '#1d2a5c', nero: '#24201d', rosso: '#b3261a' }, SIZES = { piccolo: .017, medio: .022, grande: .031 };
+let ruler; const PAD = .008, LEAD = 1.32;
+export function textBox(o) {
+  const key = [o.txt, o.w, o.s].join('|'); if (o === textBox.o && key === textBox.key) return textBox.v;
+  ruler ??= canvas(1, 1).getContext('2d'); ruler.font = '500 100px Spectral, Georgia, serif'; const max = (o.w - PAD * 2) / o.s * 100, lines = [], wide = s => ruler.measureText(s).width > max;
+  for (const par of o.txt.split('\n')) {
+    let l = ''; for (let w of par.split(/(?<=\s)/)) { if (l && wide((l + w).trimEnd())) { lines.push(l); l = ''; } while (wide(w.trimEnd()) && w.length > 1) { let i = w.length - 1; while (i > 1 && wide(w.slice(0, i))) i--; lines.push(w.slice(0, i)); w = w.slice(i); } l += w; } lines.push(l);
+  }
+  const v = { lines, h: lines.length * o.s * LEAD + PAD * 2 }; Object.assign(textBox, { o, key, v }); return v;
+}
+function drawText(c, o, H, frame) {
+  const { lines, h } = textBox(o), x = o.x * H, y = o.y * H; c.save(); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  if (o.bg) { c.shadowColor = '#0005'; c.shadowBlur = .008 * H; c.shadowOffsetY = .002 * H; c.fillStyle = '#fff3b8'; c.fillRect(x, y, o.w * H, h * H); c.shadowColor = 'transparent'; }
+  c.fillStyle = INKS[o.c] || INKS.blu; c.font = `500 ${o.s * H}px Spectral, Georgia, serif`; c.textBaseline = 'alphabetic'; lines.forEach((l, i) => c.fillText(l, x + PAD * H, y + (PAD + o.s * (LEAD * i + 1)) * H));
+  if (frame) { c.strokeStyle = '#a5481a'; c.lineWidth = .0013 * H; c.setLineDash([.006 * H, .004 * H]); c.strokeRect(x, y, o.w * H, h * H); c.setLineDash([]); c.fillStyle = '#a5481a'; c.fillRect((o.x + o.w - .004) * H, (o.y + h / 2 - .012) * H, .008 * H, .024 * H); }
+  c.restore();
+}
 // Un segno è a mano libera (p: punti) oppure agganciato al testo (r: rettangoli di riga, q: citazione).
 export function hits(s, x, y, tol) {
+  if (s.t === 'text') return x > s.x - tol && x < s.x + s.w + tol && y > s.y - tol && y < s.y + textBox(s).h + tol;
   if (s.r) return s.r.some(r => x > r[0] - tol && x < r[0] + r[2] + tol && y > r[1] - tol && y < r[1] + r[3] + tol);
   const w = TOOLS[s.t]?.m ? .009 : 0;
   return s.p.some((a, i) => { const b = s.p[i + 1] || a, dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < tol + w; });
@@ -94,15 +113,15 @@ export class Pages {
     if (this.ghost && !this.plain && r.src && back?.src) { c.save(); c.globalAlpha = .075; c.translate(W, 0); c.scale(-1, 1); c.drawImage(back.src, 0, 0, W, H); c.restore(); }
     if (r.src) c.drawImage(r.src, 0, 0, W, H);
     for (const m of this.marks?.get(p) || []) { c.fillStyle = '#ffb347'; c.fillRect(m[0] * H, m[1] * H, m[2] * H, m[3] * H); }
-    for (const s of this.ann[p] || []) drawStroke(c, s, H);
-    if (r.live) drawStroke(c, r.live, H);
+    for (const s of this.ann[p] || []) s.t === 'text' ? drawText(c, s, H, this.frames) : drawStroke(c, s, H);
+    if (r.live) r.live.t === 'text' ? drawText(c, r.live, H, true) : drawStroke(c, r.live, H);
     c.globalCompositeOperation = 'source-over';
     for (const s of this.ann[p] || []) if (noted(s)) { const [x, y] = this.badgeAt(s, p); badge(c, x * H, y * H, H, s.v?.length); }
     const bm = this.bookmark?.(p); if (bm) ribbon(c, W, H, p % 2, bm);
     this.onchange?.(r);
   }
   // Il bollino della nota sta nel margine esterno, all'altezza del segno.
-  badgeAt(s, p) { return [p % 2 ? this.aspect - .03 : .03, Math.max(.02, s.r ? s.r[0][1] + s.r[0][3] / 2 : s.p[0][1])]; }
+  badgeAt(s, p) { return [p % 2 ? this.aspect - .03 : .03, Math.max(.02, s.t === 'text' ? s.y + .015 : s.r ? s.r[0][1] + s.r[0][3] / 2 : s.p[0][1])]; }
   refresh() { for (const r of this.recs.values()) this.compose(r); }
   want(list, h) {
     this.queue = list.filter(p => p >= 1 && p <= this.n).map(p => [p, h]); this.pump();

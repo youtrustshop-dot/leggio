@@ -1,5 +1,5 @@
 import { Stage } from './stage.js';
-import { Pages, openPdf, makeCover, hits, noted, onRibbon } from './pages.js';
+import { Pages, openPdf, makeCover, hits, noted, onRibbon, textBox, INKS, SIZES } from './pages.js';
 import { Flat } from './flat.js';
 import { exportAll, importAll } from './backup.js';
 import * as db from './store.js';
@@ -76,7 +76,7 @@ async function openBook(b) {
   if (B || opening) return; opening = true; toast('Apro il libro…', 0);
   try {
     const blob = await db.get('files', b.id); if (!blob) throw Error('file mancante');
-    b.marks = b.marks.map(m => typeof m === 'number' ? { p: m } : m); const pdf = await openPdf(new Uint8Array(await blob.arrayBuffer())), ann = await db.get('ann', b.id) || {};
+    b.marks = b.marks.map(m => typeof m === 'number' ? { p: m } : m); const pdf = await openPdf(new Uint8Array(await blob.arrayBuffer())), ann = await db.get('ann', b.id) || {}; for (const p in ann) ann[p] = ann[p].filter(o => o.t !== 'text' || o.txt.trim());
     const P = new Pages(pdf, Math.max(.4, Math.min(2.2, b.aspect)), ann, { paper: S.paper, ghost: S.ghost === 'si', plain: S.view === 'pdf', bookmark: p => b.marks.find(m => m.p === p), endpaper: b.color, onchange: r => stage.changed(r), ondrop: r => { three?.drop(r); flat?.drop(r); }, onfail: p => toast(`La pagina ${p} non si lascia disegnare.`) });
     B = { b, P, pdf, undo: [], redo: [], outline: null }; document.body.dataset.mode = 'read'; show(); setTool(null); mode(); $('toast').hidden = true; stage.cv.focus({ preventScroll: true });
     pdf.getOutline().then(async o => { const out = []; const walk = async (l, d) => { for (const it of l || []) { let p = 0; try { const dest = typeof it.dest === 'string' ? await pdf.getDestination(it.dest) : it.dest; if (dest) p = typeof dest[0] === 'object' ? await pdf.getPageIndex(dest[0]) + 1 : dest[0] + 1; } catch {} out.push([it.title, p, d]); if (d < 3) await walk(it.items, d + 1); } }; await walk(o, 0); if (B?.pdf === pdf) { B.outline = out; side(); } }).catch(() => { });
@@ -110,15 +110,20 @@ function wire(s) {
   s.zoomed = zoomed;
   const page = h => h.p ?? 2 * s.k + (h.right ? 1 : 0);
   cv.addEventListener('pointerdown', e => {
-    if (!B || e.button) return; if (s.flat) { const r = cv.getBoundingClientRect(); if (e.clientX - r.left > cv.clientWidth || e.clientY - r.top > cv.clientHeight) return; } closePops(); closeMemo(); try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (!B || e.button) return; if (s.flat) { const r = cv.getBoundingClientRect(); if (e.clientX - r.left > cv.clientWidth || e.clientY - r.top > cv.clientHeight) return; } closePops(); const writing = M?.o.t === 'text'; closeMemo(); try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptr.size === 2) { cancelInk(); if (g?.t === 'turn') s.release(false); const [a, b] = [...ptr.values()]; g = { t: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: s.zoom, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
     if (ptr.size > 2) return;
     const h = s.turn ? null : s.pick(e.clientX, e.clientY);
+    if (tool === 'text' && h) {
+      const p = page(h); if (p < 1 || p > B.P.n) return; const o = (B.P.ann[p] || []).findLast(a => a.t === 'text' && hits(a, h.x, h.y, .008));
+      if (!o && writing) { g = null; return; } // il primo tocco fuori chiude soltanto
+      g = { t: 'text', p, o, h, last: h, was: o && { ...o }, grow: o && h.x > o.x + o.w - .02 }; return;
+    }
     if (tool && h) { const p = page(h); if (p < 1 || p > B.P.n) return; g = tool === 'eraser' ? { t: 'erase', p, del: [] } : { t: 'ink', p, right: h.right }; if (g.t === 'ink') { g.a = TEXT.includes(tool) ? B.P.caret(p, h.x, h.y, .02) : null; B.P.rec(p).live = g.a === null ? { t: tool, p: [[h.x, h.y]] } : { t: tool, ...B.P.range(p, g.a, g.a) }; B.P.compose(B.P.rec(p)); } else erase(h); return; }
     g = { t: 'maybe', x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, h, at: e.timeStamp };
   });
   const erase = h => { const l = B.P.ann[g.p] || [], hit = l.filter(q => hits(q, h.x, h.y, q.r ? .002 : .011)); if (hit.length) { g.del.push(...hit); B.P.ann[g.p] = l.filter(q => !hit.includes(q)); B.P.compose(B.P.rec(g.p)); } };
-  const cancelInk = () => { if (g?.t === 'ink') { const r = B.P.rec(g.p); r.live = null; B.P.compose(r); } else if (g?.t === 'erase') endErase(); };
+  const cancelInk = () => { if (g?.t === 'text') { if (g.o) Object.assign(g.o, g.was); const r = B.P.rec(g.p); r.live = null; B.P.compose(r); } else if (g?.t === 'ink') { const r = B.P.rec(g.p); r.live = null; B.P.compose(r); } else if (g?.t === 'erase') endErase(); };
   const endErase = () => { if (g.del.length) commit({ p: g.p, add: [], del: g.del }, true); };
   cv.addEventListener('pointermove', e => {
     if (!ptr.has(e.pointerId) || !g || !B) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
@@ -130,6 +135,12 @@ function wire(s) {
       if (l.view) { const raw = l.p; l.p = l.view; B.P.compose(r); l.p = raw; } else B.P.compose(r); return;
     }
     if (g.t === 'erase') { const h = s.pick(e.clientX, e.clientY); if (h && page(h) === g.p) erase(h); return; }
+    if (g.t === 'text') {
+      const h = s.pick(e.clientX, e.clientY), A = B.P.aspect; if (!h || page(h) !== g.p) return; const dx = h.x - g.h.x, dy = h.y - g.h.y; if (!g.moved && Math.hypot(dx, dy) < .01) return; g.moved = true; g.last = h; const r = B.P.rec(g.p), fit = (v, a, b) => +Math.max(a, Math.min(b, v)).toFixed(4);
+      if (!g.o) r.live = { t: 'text', x: Math.min(h.x, g.h.x), y: Math.min(h.y, g.h.y), w: Math.max(.08, Math.abs(dx)), s: SIZES[pen.size], txt: '' };
+      else if (g.grow) g.o.w = fit(g.was.w + dx, .08, A - g.o.x); else { g.o.x = fit(g.was.x + dx, 0, A - g.o.w); g.o.y = fit(g.was.y + dy, 0, .97); }
+      B.P.compose(r); return;
+    }
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.t === 'maybe' && Math.hypot(dx, dy) > 7) {
       if (s.flat || s.zoom > 1.02) g.t = 'pan';
@@ -146,11 +157,18 @@ function wire(s) {
     if (!ptr.delete(e.pointerId) || !g || !B) return; const q = g; if (q.t === 'pinch') { if (!ptr.size) g = null; return; }
     if (q.t === 'ink') { const r = B.P.rec(q.p), l = r.live; r.live = null; if (l && e.type !== 'pointercancel') { const o = l.r ? { t: l.t, r: l.r, q: l.q } : { t: l.t, p: l.view || l.p }; commit({ p: q.p, add: [o], del: [] }); if (TEXT.includes(l.t)) memo(o, q.p, e.clientX, e.clientY + 22); } else B.P.compose(r); }
     else if (q.t === 'erase') endErase();
+    else if (q.t === 'text') {
+      g = q; if (e.type === 'pointercancel') { cancelInk(); g = null; return; } const r = B.P.rec(q.p), live = r.live; r.live = null; g = null;
+      if (q.o && q.moved) { q.o.at = Date.now(); commit({ p: q.p, add: [q.o], del: [q.was] }, true); return; }
+      let o = q.o; const fresh = !o;
+      if (fresh) { const A = B.P.aspect, w = live && live.w > .09 ? live.w : Math.min(.36, A * .6), x = Math.max(0, Math.min(A - w - .01, live ? live.x : q.h.x)); o = { t: 'text', id: Date.now(), at: Date.now(), x: +x.toFixed(4), y: +Math.min(.95, live ? live.y : Math.max(0, q.h.y - .012)).toFixed(4), w: +Math.min(w, A).toFixed(4), s: SIZES[pen.size], c: pen.c, bg: pen.bg, txt: '' }; (B.P.ann[q.p] ??= []).push(o); B.P.compose(r); }
+      openText(o, q.p, e.clientX, e.clientY, q.last, fresh); return;
+    }
     else if (q.t === 'turn') { const v = Math.abs(e.clientX - q.x) / Math.max(1, e.timeStamp - q.at); s.release(e.type === 'pointerup' && ((s.turn?.p || 0) > .3 || (v > .5 && s.turn?.p > .04))); }
     else if (q.t === 'swipe') { if (Math.abs(e.clientX - q.x) > 40) next(e.clientX < q.x ? 1 : -1); }
     else if (q.t === 'maybe' && e.type === 'pointerup') {
       const hp = q.h && page(q.h), o = hp && (B.P.ann[hp] || []).findLast(a => { if (hits(a, q.h.x, q.h.y, .006)) return true; const [x, y] = B.P.badgeAt(a, hp); return noted(a) && Math.hypot(q.h.x - x, q.h.y - y) < .022; }), bm = hp && B.P.bookmark(hp);
-      if (bm && onRibbon(q.h.x, q.h.y, B.P.aspect, q.h.right)) memo(bm, hp, e.clientX, e.clientY + 20); else if (o) memo(o, hp, e.clientX, e.clientY + 20);
+      if (bm && onRibbon(q.h.x, q.h.y, B.P.aspect, q.h.right)) memo(bm, hp, e.clientX, e.clientY + 20); else if (o?.t === 'text') openText(o, hp, e.clientX, e.clientY, q.h); else if (o) memo(o, hp, e.clientX, e.clientY + 20);
       else if (e.timeStamp - lastTap < 320) { lastTap = 0; toggleZoom(e.clientX, e.clientY); }
       else { lastTap = e.timeStamp; if (s.zoom === 1 && !tool && !s.flat) { const f = q.h ? q.h.x / s.spec.w : -1, edge = q.h && (q.h.right ? f > .8 ? 1 : 0 : f < .2 ? -1 : 0); if (edge) { lastTap = 0; next(edge); } } }
     }
@@ -176,11 +194,13 @@ const TI = {
   yellow: ['Evidenziatore giallo (3)', '<path d="M9 6l10-6v18H9z" fill="#ffe940"/><path d="M7 18h14l2 12H5z" fill="#33302e"/><path d="M5 30h18v58H5z" fill="#f2d21f"/><path d="M8 30h4v58H8z" fill="#fff08a"/>'],
   pink: ['Evidenziatore rosa (4)', '<path d="M9 6l10-6v18H9z" fill="#ff7db8"/><path d="M7 18h14l2 12H5z" fill="#33302e"/><path d="M5 30h18v58H5z" fill="#ee5a9e"/><path d="M8 30h4v58H8z" fill="#ffb0d5"/>'],
   under: ['Sottolinea (5)', '<path d="M11 0h6l3 14H8z" fill="#d8d4cc"/><path d="M14 0h3l3 14h-6z" fill="#a9a49b"/><path d="M6 14h16v74H6z" fill="#c0281c"/><path d="M9 14h4v74H9z" fill="#e8695c"/><path d="M4 26h20" stroke="#f4e4d2" stroke-width="3"/>'],
-  eraser: ['Gomma (6)', '<path d="M3 12l20-6 3 5v77H3z" fill="#f3f0ea"/><path d="M3 12l20-6 3 5-21 6z" fill="#fff"/><path d="M3 36h23v52H3z" fill="#3b6ea5"/>']
+  eraser: ['Gomma (6)', '<path d="M3 12l20-6 3 5v77H3z" fill="#f3f0ea"/><path d="M3 12l20-6 3 5-21 6z" fill="#fff"/><path d="M3 36h23v52H3z" fill="#3b6ea5"/>'],
+  text: ['Casella di testo (T)', '<path d="M1 8h26v80H1z" fill="#fff3b8"/><path d="M1 8h26v5H1z" fill="#ecd98a"/><path d="M7 19h14M14 19v17M11 36h6M7 19v3M21 19v3" fill="none" stroke="#1d2a5c" stroke-width="2.6" stroke-linecap="round"/>']
 };
 for (const t in TI) { const b = el('button', { title: TI[t][0], onclick: () => setTool(tool === t ? null : t) }); b.dataset.t = t; b.setAttribute('aria-label', TI[t][0]); b.innerHTML = `<svg viewBox="0 0 28 88">${TI[t][1]}</svg>`; $('tools').append(b); }
 const TEXT = ['yellow', 'pink', 'under'];
-function setTool(t) { tool = t; $('tools').childNodes.forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); $('reader').classList.toggle('draw', !!t); }
+let pen = { size: 'medio', c: 'blu', bg: false }; // aspetto delle prossime caselle
+function setTool(t) { tool = t; if (B && !!B.P.frames !== (t === 'text')) { B.P.frames = t === 'text'; B.P.refresh(); } $('tools').childNodes.forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); $('reader').classList.toggle('draw', !!t); }
 function mode() {
   const r = !!B; document.querySelectorAll('.r').forEach(e => e.hidden = !r); document.querySelectorAll('.s').forEach(e => e.hidden = r); $('tray').hidden = !r; $('name').hidden = !r; $('toc').title = r ? 'Indice e segnalibri' : 'Tutti i libri';
   if (!r) return; const k = cur(), n = B.P.n, a = 2 * k, b = 2 * k + 1; $('name').textContent = B.b.title;
@@ -205,7 +225,7 @@ function side() {
   const top = L.scrollTop, k = cur();
   if (tab === 'indice') { const o = B.outline; L.replaceChildren(...(o?.length ? o.map(x => row(x[0], x[1], x[2])) : [msg(o ? 'Questo PDF non ha un indice.' : 'Leggo l’indice…')])); if (o) { let on; o.forEach((x, i) => { if (x[1] && x[1] <= 2 * k + 1) on = i; }); L.children[on]?.classList.add('on'); } }
   if (tab === 'segni') L.replaceChildren(...(B.b.marks.length ? B.b.marks.map(m => item(m, m.p, m.note || 'Pagina ' + m.p, true)) : [msg('Premi B per mettere un segnalibro alla pagina aperta.')]));
-  if (tab === 'note') { const ps = Object.keys(B.P.ann).filter(p => B.P.ann[p].length).map(Number).sort((a, b) => a - b); L.replaceChildren(...(ps.length ? ps.flatMap(p => { const a = B.P.ann[p], t = a.filter(o => o.r || noted(o)), n = a.length - t.length; return [...t.map(o => item(o, p, o.q || 'Disegno')), ...(n ? [row(n === 1 ? '1 segno a mano' : n + ' segni a mano', p)] : [])]; }) : [msg('Evidenzia o sottolinea una frase: la trovi qui, con le sue note scritte e vocali.')])); }
+  if (tab === 'note') { const ps = Object.keys(B.P.ann).filter(p => B.P.ann[p].length).map(Number).sort((a, b) => a - b); L.replaceChildren(...(ps.length ? ps.flatMap(p => { const a = B.P.ann[p], t = a.filter(o => o.r || o.txt || noted(o)), n = a.length - t.length; return [...t.map(o => item(o, p, o.txt || o.q || 'Disegno')), ...(n ? [row(n === 1 ? '1 segno a mano' : n + ' segni a mano', p)] : [])]; }) : [msg('Evidenzia una frase o scrivi in una casella di testo: le ritrovi qui, con le loro note.')])); }
   L.scrollTop = top;
 }
 let qt; $('q').oninput = () => { clearTimeout(qt); const run = ++searchRun; qt = setTimeout(async () => {
@@ -219,7 +239,7 @@ $('dlg').onclick = e => { if (e.target === $('dlg')) $('dlg').close(); };
 const btn = (t, f, q) => el('button', { className: 'btn' + (q ? ' q' : ''), textContent: t, onclick: f });
 function details() {
   const b = B?.b || books[sel]; if (!b) return; const t = el('input', { type: 'text', value: b.title }), a = el('input', { type: 'text', value: b.author }), D = $('dlg');
-  const keys = el('dl'); for (const [k, v] of [['← →', 'volta pagina (o trascinala)'], ['Doppio clic, Z', 'avvicina la pagina'], ['Ctrl + rotella', 'ingrandimento libero'], ['1 – 6', 'penna, matita, due evidenziatori, sottolinea, gomma'], ['B', 'segnalibro'], ['R', 'registra una nota vocale, R per finire'], ['V', 'passa da libro a solo PDF'], ['F', 'schermo intero']]) keys.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  const keys = el('dl'); for (const [k, v] of [['← →', 'volta pagina (o trascinala)'], ['Doppio clic, Z', 'avvicina la pagina'], ['Ctrl + rotella', 'ingrandimento libero'], ['1 – 6', 'penna, matita, due evidenziatori, sottolinea, gomma'], ['T', 'casella di testo: tocca la pagina e scrivi'], ['B', 'segnalibro'], ['R', 'registra una nota vocale, R per finire'], ['V', 'passa da libro a solo PDF'], ['F', 'schermo intero']]) keys.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
   dialog(el('h2', { textContent: 'Il libro' }), el('label', {}, 'Titolo', t), el('label', {}, 'Autore', a), keys, el('div', { className: 'acts' },
     btn('Salva', () => { b.title = t.value.trim() || b.title; b.author = a.value.trim(); db.put('books', b.id, b).catch(fail); D.close(); mode(); shelf(); }), btn('Scarica il PDF', async () => { const u = URL.createObjectURL(await db.get('files', b.id)); el('a', { href: u, download: b.title.replace(/[\\/:*?"<>|]/g, ' ') + '.pdf' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }, 1),
     btn('Togli dallo scaffale', () => dialog(el('h2', { textContent: `Togliere «${b.title}»?` }), el('p', { textContent: 'Si cancellano da questo browser la copia del PDF, le tue annotazioni e le note vocali. Il file originale resta dov’è.' }), el('div', { className: 'acts' }, btn('Togli', async () => { D.close(); if (B) closeBook(); for (const s of ['books', 'files', 'ann']) await db.del(s, b.id); for (const k of await db.keys('files')) if (k.startsWith(`voce:${b.id}:`)) await db.del('files', k); books = books.filter(x => x.id !== b.id); shelf(); }), btn('Annulla', () => D.close(), 1))), 1)));
@@ -248,18 +268,31 @@ function voice(v, ondel) {
   bar.onclick = e => { if (playing?.b === b) { const r = bar.getBoundingClientRect(); playing.a.currentTime = (e.clientX - r.left) / r.width * v.d; } };
   return el('div', { className: 'vo' }, b, bar, t, ...(ondel ? [ico('bin', 'Elimina la nota vocale', ondel, 'x')] : [el('span', { textContent: ' ' })]));
 }
-function item(o, p, label) { const d = el('div', { className: 'it' }, row(label, p, 0, o.r ? o.r[0][1] : o.p?.[0]?.[1])); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note })); for (const v of o.v || []) d.append(voice(v)); return d; }
-function memo(o, p, x, y) { stopRec(); closeMemo(); M = { o, p, x, y }; paintMemo(); }
+function item(o, p, label) { const d = el('div', { className: 'it' }, row(label, p, 0, o.r ? o.r[0][1] : o.y ?? (Array.isArray(o.p) ? o.p[0][1] : undefined))); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note })); for (const v of o.v || []) d.append(voice(v)); return d; }
+function memo(o, p, x, y, more) { stopRec(); closeMemo(); M = { o, p, x, y, ...more }; paintMemo(); }
+// La scheda sta sotto la casella, o sopra se in basso non c'è posto: ciò che scrivi resta visibile.
+function openText(o, p, x, y, h, fresh) { const u = stage.pageHeightPx() / Math.min(devicePixelRatio || 1, 2); memo(o, p, x, y + (o.y + textBox(o).h - h.y) * u + 34, { up: y - (h.y - o.y) * u - 14, fresh, was: { ...o } }); $('memo').querySelector('textarea').focus({ preventScroll: true }); }
+function textFields() {
+  const { o, p } = M, pick = f => { f(); o.at = Date.now(); redraw(p); save(); paintMemo(); $('memo').querySelector('textarea').focus({ preventScroll: true }); }, ta = el('textarea', { className: 'tx', value: o.txt, placeholder: 'Scrivi sulla pagina' }); ta.setAttribute('aria-label', ta.placeholder);
+  ta.oninput = () => { o.txt = ta.value; o.at = Date.now(); redraw(p); save(); }; const on = (b, v) => { b.setAttribute('aria-pressed', v); return b; };
+  return [ta, el('div', { className: 'seg' }, ...Object.entries(SIZES).map(([k, v]) => on(el('button', { textContent: k[0].toUpperCase() + k.slice(1), onclick: () => pick(() => { o.s = v; pen.size = k; }) }), o.s === v))),
+    el('div', { className: 'opt' }, el('div', { className: 'ink' }, ...Object.entries(INKS).map(([k, v]) => { const b = on(el('button', { title: k, onclick: () => pick(() => { o.c = pen.c = k; }) }), o.c === k); b.style.background = v; b.setAttribute('aria-label', 'Inchiostro ' + k); return b; })), el('div', { className: 'seg' }, ...[['Testo', false], ['Foglietto', true]].map(([n, v]) => on(el('button', { textContent: n, onclick: () => pick(() => { o.bg = pen.bg = v; }) }), !!o.bg === v))))];
+}
+function endText({ o, p, was, fresh }) {
+  const l = B.P.ann[p] || []; if (!l.includes(o)) return;
+  if (!o.txt.trim()) { B.P.ann[p] = l.filter(q => q !== o); if (!fresh) commit({ p, add: [], del: [was] }, true); redraw(p); save(); }
+  else if (fresh) commit({ p, add: [o], del: [] }, true); else if (['txt', 's', 'c', 'bg'].some(k => o[k] !== was[k])) commit({ p, add: [o], del: [was] }, true);
+}
 function paintMemo() {
-  const { o, p, x, y } = M, m = $('memo'), bm = B.b.marks.includes(o); m.hidden = false; hush();
+  const { o, p, x, y, up } = M, m = $('memo'), tx = o.t === 'text', bm = B.b.marks.includes(o); m.hidden = false; hush();
   const ta = el('textarea', { value: o.note || '', placeholder: bm ? 'Nome del segnalibro o nota' : 'Scrivi una nota' }); ta.setAttribute('aria-label', ta.placeholder);
   ta.oninput = () => { o.note = ta.value; redraw(p); save(); };
   const rec = el('button', { className: 'rec' + (R ? ' on' : ''), title: 'R', onclick: () => R ? stopRec() : record() }, ...(R ? [el('span', { textContent: 'Ferma' }), el('s'), el('time', { textContent: '0:00' })] : [el('span', { textContent: 'Registra nota vocale' })]));
-  m.replaceChildren(...(o.q ? [el('blockquote', { textContent: '«' + o.q + '»' })] : bm ? [el('blockquote', { textContent: 'Segnalibro, pagina ' + p })] : []), ...(o.v || []).map(v => voice(v, () => { o.v = o.v.filter(q => q !== v); redraw(p); save(); paintMemo(); side(); })), rec, ta,
-    el('div', { className: 'acts' }, el('button', { textContent: bm ? 'Togli segnalibro' : 'Cancella segno', onclick: () => { stopRec(true); if (bm) { B.b.marks = B.b.marks.filter(q => q !== o); redraw(p); mode(); save(); } else commit({ p, add: [], del: [o] }); closeMemo(); } }), el('button', { textContent: 'Fatto', onclick: () => { stopRec(); closeMemo(); } })));
-  const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; m.style.top = Math.max(64, y + h > innerHeight - 84 ? y - h - 70 : y) + 'px';
+  m.replaceChildren(...(tx ? textFields() : o.q ? [el('blockquote', { textContent: '«' + o.q + '»' })] : bm ? [el('blockquote', { textContent: 'Segnalibro, pagina ' + p })] : []), ...(o.v || []).map(v => voice(v, () => { o.v = o.v.filter(q => q !== v); redraw(p); save(); paintMemo(); side(); })), rec, ...(tx ? [] : [ta]),
+    el('div', { className: 'acts' }, el('button', { textContent: bm ? 'Togli segnalibro' : tx ? 'Cancella casella' : 'Cancella segno', onclick: () => { stopRec(true); if (tx && M.fresh) { o.txt = ''; closeMemo(); return; } if (bm) { B.b.marks = B.b.marks.filter(q => q !== o); redraw(p); mode(); save(); } else commit({ p, add: [], del: [o] }); closeMemo(); } }), el('button', { textContent: 'Fatto', onclick: () => { stopRec(); closeMemo(); } })));
+  const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; m.style.top = Math.max(64, y + h > innerHeight - 84 ? (up ?? y - 70) - h : y) + 'px';
 }
-function closeMemo() { if (!M) return; stopRec(); const { o } = M; if (o.note !== undefined) { o.note = o.note.trim(); if (!o.note) delete o.note; } M = null; hush(); if ($('memo').contains(document.activeElement)) stage.cv.focus({ preventScroll: true }); $('memo').hidden = true; side(); }
+function closeMemo() { if (!M) return; stopRec(); const { o } = M; if (o.t === 'text') endText(M); if (o.note !== undefined) { o.note = o.note.trim(); if (!o.note) delete o.note; } M = null; hush(); if ($('memo').contains(document.activeElement)) stage.cv.focus({ preventScroll: true }); $('memo').hidden = true; side(); }
 let asking = false; // in attesa del permesso per il microfono
 async function record() {
   if (!M || R || asking) return; const to = M, book = B; hush(); let stream;
@@ -312,7 +345,7 @@ addEventListener('keydown', e => {
   if (c && k === 'f' && B) { e.preventDefault(); openSide(true); return; } if (typing || e.target.matches('textarea')) return;
   if (!B) { if (k === 'arrowright') step(1); else if (k === 'arrowleft') step(-1); else if (k === 'enter' && e.target === document.body && books[sel]) openBook(books[sel]); return; }
   if (c) { if (k === 'z') { e.preventDefault(); e.shiftKey ? on.redo() : on.undo(); } else if (k === 'y') { e.preventDefault(); on.redo(); } return; } if (e.altKey) return;
-  const t = Object.keys(TI)['123456'.indexOf(k)]; if (t) setTool(tool === t ? null : t);
+  const t = Object.keys(TI)[k === 't' ? 6 : '1234567'.indexOf(k)]; if (t) setTool(tool === t ? null : t);
   else if (stage.flat && ['arrowdown', 'arrowup', 'pagedown', 'pageup', ' '].includes(k) && !(k === ' ' && e.target.matches('button'))) { e.preventDefault(); const u = k === 'arrowup' || k === 'pageup' || e.shiftKey; stage.cv.scrollBy({ top: (u ? -1 : 1) * (k.startsWith('arrow') ? 90 : stage.cv.clientHeight * .85) }); }
   else if (['arrowright', 'pagedown'].includes(k) || (k === ' ' && !e.target.matches('button'))) { e.preventDefault(); next(1); } else if (['arrowleft', 'pageup'].includes(k)) { e.preventDefault(); next(-1); }
   else if (k === 'home') goPage(1); else if (k === 'end') goPage(B.P.n); else if (k === 'b') flag(); else if (k === 'r') { if (R) stopRec(); else { if (!M) flag(); record(); } } else if (k === 'f') full(); else if (k === 'v') on.view(); else if (k === 'z') toggleZoom();

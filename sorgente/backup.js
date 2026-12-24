@@ -1,6 +1,6 @@
 // Backup: uno zip normale (senza compressione) con PDF, registrazioni e un indice leggio.json.
 import * as db from './store.js';
-import { TOOLS } from './pages.js';
+import { TOOLS, INKS } from './pages.js';
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 async function crc(blob) { let c = 0xffffffff; const r = blob.stream().getReader(); for (; ;) { const { done, value } = await r.read(); if (done) return (c ^ 0xffffffff) >>> 0; for (let i = 0; i < value.length; i++) c = TABLE[(c ^ value[i]) & 255] ^ (c >>> 8); } }
 const pack = f => { const b = new Uint8Array(f.reduce((n, [s]) => n + s, 0)), v = new DataView(b.buffer); let o = 0; for (const [s, x] of f) { s === 2 ? v.setUint16(o, x, true) : v.setUint32(o, x, true); o += s; } return b; };
@@ -42,7 +42,7 @@ const num = (x, a, b, d) => Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d
 const extras = o => { const x = {}; if (str(o.note, 9)) x.note = str(o.note, 20000); const v = (Array.isArray(o.v) ? o.v : []).filter(v => v && /^voce:[\w-]+:\w+$/.test(v.id)).map(v => ({ id: v.id, d: num(v.d, 0, 86400, 1), at: num(v.at, 0, 1e15, 0) })); if (v.length) x.v = v; return x; };
 function clean(b) {
   if (!b || !/^[\w-]{1,80}$/.test(b.id) || typeof b.file !== 'string') return null; const pages = Math.round(num(b.pages, 1, 1e5, 1)), page = p => Number.isInteger(+p) && +p >= 1 && +p <= pages, ann = {};
-  for (const [p, l] of Object.entries(b.ann || {})) if (page(p) && Array.isArray(l)) ann[p] = l.filter(s => s && Object.hasOwn(TOOLS, s.t) && (Array.isArray(s.r) ? s.r.length && s.r.every(r => nums(r, 4)) : Array.isArray(s.p) && s.p.length && s.p.every(q => nums(q, 2)))).map(s => ({ t: s.t, ...(s.r ? { r: s.r, q: str(s.q, 20000) } : { p: s.p }), ...extras(s) }));
+  for (const [p, l] of Object.entries(b.ann || {})) if (page(p) && Array.isArray(l)) ann[p] = l.filter(s => s && Object.hasOwn(TOOLS, s.t) && (s.t === 'text' ? nums([s.x, s.y, s.w, s.s], 4) && str(s.txt, 9) : Array.isArray(s.r) ? s.r.length && s.r.every(r => nums(r, 4)) : Array.isArray(s.p) && s.p.length && s.p.every(q => nums(q, 2)))).map(s => ({ t: s.t, ...(s.t === 'text' ? { id: num(s.id, 0, 1e15, 0), at: num(s.at, 0, 1e15, 0), x: num(s.x, 0, 3, 0), y: num(s.y, 0, 1, 0), w: num(s.w, .05, 3, .3), s: num(s.s, .008, .1, .022), c: Object.hasOwn(INKS, s.c) ? s.c : 'blu', bg: !!s.bg, txt: str(s.txt, 20000) } : s.r ? { r: s.r, q: str(s.q, 20000) } : { p: s.p }), ...extras(s) }));
   return { file: b.file, audio: (Array.isArray(b.audio) ? b.audio : []).filter(a => a && typeof a.id === 'string' && typeof a.file === 'string'), ann, book: { id: b.id, title: str(b.title, 500) || 'Senza titolo', author: str(b.author, 500), pages, aspect: num(b.aspect, .1, 10, .7), cover: /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(b.cover) ? b.cover : '', color: /^#[0-9a-f]{6}$/i.test(b.color) ? b.color : '#7a2f2a', at: num(b.at, 0, 1e15, Date.now()), page: Math.round(num(b.page, 1, pages, 1)), marks: (Array.isArray(b.marks) ? b.marks : []).filter(m => m && page(m.p)).map(m => ({ p: +m.p, ...extras(m) })) } };
 }
 // Unisce due oggetti annotabili senza perdere nulla di nessuno dei due.
@@ -59,8 +59,8 @@ export async function importAll(file, tick) {
       for (const v of noted(c.ann, c.book.marks)) { const from = v.id, to = `voce:${id}:${from.split(':')[2]}`, a = c.audio.find(a => a.id === from); v.id = to; if (await db.get('files', to)) own.add(to); else if (a) { await db.put('files', to, await z.read(root + a.file, /^audio\/[\w.+-]+(;\s*codecs=[\w.,+-]+)?$/.test(a.type) ? a.type : 'audio/webm')); own.add(to); res.voices++; } }
       for (const o of [...Object.values(c.ann).flat(), ...c.book.marks]) if (o.v) { o.v = o.v.filter(v => own.has(v.id)); if (!o.v.length) delete o.v; }
       if (!old) { await db.put('files', id, pdf); await db.put('ann', id, c.ann); await db.put('books', id, c.book); mine.push(c.book); res.added++; continue; }
-      const ann = await db.get('ann', id) || {}, key = s => JSON.stringify([s.t, s.r || s.p]); old.marks = old.marks.map(m => typeof m === 'number' ? { p: m } : m);
-      for (const p in c.ann) { const l = ann[p] ??= [], seen = new Map(l.map(s => [key(s), s])); for (const s of c.ann[p]) { const e = seen.get(key(s)); e ? join(e, s) : l.push(s); } }
+      const ann = await db.get('ann', id) || {}, key = s => JSON.stringify([s.t, s.id || s.r || s.p]); old.marks = old.marks.map(m => typeof m === 'number' ? { p: m } : m);
+      for (const p in c.ann) { const l = ann[p] ??= [], seen = new Map(l.map(s => [key(s), s])); for (const s of c.ann[p]) { const e = seen.get(key(s)); if (!e) { l.push(s); continue; } if (s.t === 'text' && s.at > e.at) for (const k of ['at', 'x', 'y', 'w', 's', 'c', 'bg', 'txt']) e[k] = s[k]; join(e, s); } }
       for (const m of c.book.marks) { const e = old.marks.find(q => q.p === m.p); e ? join(e, m) : old.marks.push(m); } old.marks.sort((a, b) => a.p - b.p);
       await db.put('ann', id, ann); await db.put('books', id, old); res.merged++;
     } catch (e) { if (e?.name === 'QuotaExceededError') throw e; console.warn(e.message); res.bad.push(c.book.title); }
