@@ -8,7 +8,7 @@ function noiseTex(draw, size = 512) {
 }
 const LIGHTS = {
   giorno: { key: '#fffaf0', ki: 3.7, sky: '#eef3ff', gr: '#b8a68c', ai: 1.65, lit: false },
-  finestra: { key: '#ffe9c4', ki: 7.4, sky: '#e6ecf8', gr: '#b8a68c', ai: 1.25, lit: false, win: true },
+  finestra: { key: '#ffe9c4', ki: 7.4, sky: '#e6ecf8', gr: '#b8a68c', ai: 1.25, lit: false },
   sera: { key: '#ffe6c6', ki: 7.6, sky: '#ffe2bd', gr: '#6b4a30', ai: 1.05, lit: false },
   candela: { key: '#ffc684', ki: 6.6, sky: '#ffc98c', gr: '#3a2015', ai: .36, lit: true }
 };
@@ -70,10 +70,10 @@ export class Stage {
     x.fillStyle = 'rgba(70,76,84,.5)'; for (let i = 0; i < 15; i++) { x.save(); x.translate(-46 + (i * 37 % 34), -52 + i * 3.1); x.rotate(i * 1.3); x.beginPath(); x.ellipse(0, 0, 8, 2.6, 0, 0, 7); x.fill(); x.restore(); }
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = T.LinearFilter; return t;
   }
-  setLook({ light, table, bright }) {
-    this.mode = LIGHTS[light] ? light : 'sera'; const l = LIGHTS[this.mode]; this.bright = bright;
+  setLook({ light, table, bright, win }) {
+    this.mode = LIGHTS[light] ? light : 'sera'; const l = LIGHTS[win && this.mode === 'giorno' ? 'finestra' : this.mode]; this.bright = bright;
     this.key.color.set(l.key); this.hemi.color.set(l.sky); this.hemi.groundColor.set(l.gr); this.key.intensity = l.ki * bright; this.hemi.intensity = l.ai * bright;
-    this.key.map = l.win ? (this.win ??= this.windowTex()) : null;
+    this.key.map = win ? (this.win ??= this.windowTex()) : null;
     this.tableMat.color.set(table); this.flame.visible = l.lit; this.wax.emissiveIntensity = l.lit ? .35 : 0; this.brass.envMapIntensity = l.lit ? .35 : .75; this.dirty = true;
   }
   setBook({ aspect, pages, color }) {

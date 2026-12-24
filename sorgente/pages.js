@@ -86,11 +86,12 @@ export class Pages {
   compose(r) {
     const { out, p } = r, c = out.getContext('2d'), W = out.width, H = out.height;
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-    if (p < 1 || p > this.n) { c.fillStyle = this.endpaper; c.fillRect(0, 0, W, H); }
+    if (this.plain) { c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); }
+    else if (p < 1 || p > this.n) { c.fillStyle = this.endpaper; c.fillRect(0, 0, W, H); }
     else { c.fillStyle = PAPERS[this.paper] || PAPERS.avorio; c.fillRect(0, 0, W, H); }
-    c.globalCompositeOperation = 'multiply'; c.fillStyle = c.createPattern(paperGrain(), 'repeat'); c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'multiply'; if (!this.plain) { c.fillStyle = c.createPattern(paperGrain(), 'repeat'); c.fillRect(0, 0, W, H); }
     const back = this.recs.get(this.partner(p));
-    if (this.ghost && r.src && back?.src) { c.save(); c.globalAlpha = .075; c.translate(W, 0); c.scale(-1, 1); c.drawImage(back.src, 0, 0, W, H); c.restore(); }
+    if (this.ghost && !this.plain && r.src && back?.src) { c.save(); c.globalAlpha = .075; c.translate(W, 0); c.scale(-1, 1); c.drawImage(back.src, 0, 0, W, H); c.restore(); }
     if (r.src) c.drawImage(r.src, 0, 0, W, H);
     for (const m of this.marks?.get(p) || []) { c.fillStyle = '#ffb347'; c.fillRect(m[0] * H, m[1] * H, m[2] * H, m[3] * H); }
     for (const s of this.ann[p] || []) drawStroke(c, s, H);

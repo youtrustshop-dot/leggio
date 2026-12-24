@@ -1,12 +1,14 @@
 import { Stage } from './stage.js';
 import { Pages, openPdf, makeCover, hits, noted, onRibbon } from './pages.js';
+import { Flat } from './flat.js';
+import { exportAll, importAll } from './backup.js';
 import * as db from './store.js';
 const $ = id => document.getElementById(id), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
-const I = { back: 'M15 5l-7 7 7 7', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', flag: 'M7 4h10v16l-5-4-5 4z', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01', lamp: 'M8 3h8l3 9H5zM12 12v8M8 20h8', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', zoom: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6' };
+const I = { sheet: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7', book: 'M12 6C10 4 7 4 3 4v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14', box: 'M4 4h16v5H4zM5 9v11h14V9M12 11v6M9 14.5l3 3 3-3', back: 'M15 5l-7 7 7 7', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', flag: 'M7 4h10v16l-5-4-5 4z', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01', lamp: 'M8 3h8l3 9H5zM12 12v8M8 20h8', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', zoom: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6' };
 document.querySelectorAll('[data-i]').forEach(b => { b.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="${I[b.dataset.i]}"/></svg>`; b.setAttribute('aria-label', b.title); });
 const ROOMS = { chiara: ['#d8d2c7', '#cfc8bc'], bordeaux: ['#5a231d', '#64271f'], ottanio: ['#17464a', '#1c5156'], oliva: ['#45431c', '#4c4a20'], noce: ['#5b3d26', '#6a4427'] };
 const CLOTH = ['#7a2f2a', '#23595a', '#31507e', '#8a6a2c', '#4e3b63', '#40602f', '#9a4f2a', '#54606e'];
-let S = { light: 'sera', paper: 'avorio', room: 'bordeaux', bright: 1, ghost: 'si', turn: 'animata' }, books = [], sel = 0, B = null, tool = null, stage, tab = 'indice', searchRun = 0;
+let S = { light: 'sera', paper: 'avorio', room: 'bordeaux', bright: 1, ghost: 'si', turn: 'animata', view: 'libro', win: 'no' }, three, flat, books = [], sel = 0, B = null, tool = null, stage, tab = 'indice', searchRun = 0;
 let tt; const toast = (m, ms = 3600) => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(tt); if (ms) tt = setTimeout(() => $('toast').hidden = true, ms); };
 const lum = c => { const [r, g, b] = c.match(/\w\w/g).map(x => parseInt(x, 16)); return (r * .3 + g * .59 + b * .11) / 255; };
 const hex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
@@ -27,7 +29,7 @@ function shelf() {
     const b = books[i], d = dims[i]; seen.add(b.id); let e = cont.querySelector(`[data-id="${b.id}"]`);
     if (!e) {
       e = el('button', { className: 'bk' }, el('span', { className: 'sp' }, el('b'), el('i')), el('span', { className: 'cv' })); e.dataset.id = b.id;
-      e.onclick = () => { if (moved) return; const j = books.findIndex(q => q.id === b.id); if (j === sel) openBook(b); else { sel = j; shelf(); } }; cont.append(e);
+      e.onclick = () => { if (moved) return; const j = books.findIndex(q => q.id === b.id); if (j === sel) openBook(books[j]); else { sel = j; shelf(); } }; cont.append(e);
     }
     e.setAttribute('aria-label', b.title + (i === sel ? ', apri' : '')); e.querySelector('b').textContent = b.title; e.querySelector('i').textContent = b.author || ''; e.querySelector('.cv').style.backgroundImage = `url("${b.cover}")`;
     const s = e.style; s.width = d.th + 'px'; s.height = d.h + 'px'; s.setProperty('--th', d.th + 'px'); s.setProperty('--cw', d.cw + 'px'); s.setProperty('--c', b.color); s.setProperty('--sc', lum(b.color) > .55 ? '#2a1a12' : '#f3dca6');
@@ -75,33 +77,40 @@ async function openBook(b) {
   try {
     const blob = await db.get('files', b.id); if (!blob) throw Error('file mancante');
     b.marks = b.marks.map(m => typeof m === 'number' ? { p: m } : m); const pdf = await openPdf(new Uint8Array(await blob.arrayBuffer())), ann = await db.get('ann', b.id) || {};
-    stage ??= makeStage();
-    const P = new Pages(pdf, Math.max(.4, Math.min(2.2, b.aspect)), ann, { paper: S.paper, ghost: S.ghost === 'si', bookmark: p => b.marks.find(m => m.p === p), endpaper: b.color, onchange: r => stage.changed(r), ondrop: r => stage.drop(r), onfail: p => toast(`La pagina ${p} non si lascia disegnare.`) });
-    B = { b, P, pdf, undo: [], redo: [], outline: null }; document.body.dataset.mode = 'read'; stage.active = true; stage.setBook({ aspect: b.aspect, pages: b.pages, color: b.color }); look();
-    stage.side = b.page % 2 ? 1 : -1; const k = Math.floor(b.page / 2); stage.view.x = stage.center(); load(k, () => {}); stage.spread(k, p => P.rec(p)); setTool(null); mode(); $('toast').hidden = true; stage.cv.focus({ preventScroll: true });
+    const P = new Pages(pdf, Math.max(.4, Math.min(2.2, b.aspect)), ann, { paper: S.paper, ghost: S.ghost === 'si', plain: S.view === 'pdf', bookmark: p => b.marks.find(m => m.p === p), endpaper: b.color, onchange: r => stage.changed(r), ondrop: r => { three?.drop(r); flat?.drop(r); }, onfail: p => toast(`La pagina ${p} non si lascia disegnare.`) });
+    B = { b, P, pdf, undo: [], redo: [], outline: null }; document.body.dataset.mode = 'read'; show(); setTool(null); mode(); $('toast').hidden = true; stage.cv.focus({ preventScroll: true });
     pdf.getOutline().then(async o => { const out = []; const walk = async (l, d) => { for (const it of l || []) { let p = 0; try { const dest = typeof it.dest === 'string' ? await pdf.getDestination(it.dest) : it.dest; if (dest) p = typeof dest[0] === 'object' ? await pdf.getPageIndex(dest[0]) + 1 : dest[0] + 1; } catch {} out.push([it.title, p, d]); if (d < 3) await walk(it.items, d + 1); } }; await walk(o, 0); if (B?.pdf === pdf) { B.outline = out; side(); } }).catch(() => { });
   } catch (e) { console.error(e); if (B) closeBook(); toast('Non riesco ad aprire questo libro.'); } finally { opening = false; }
 }
+function show() {
+  const { b, P } = B, page = b.page; if (stage) { stage.finish(); stage.active = false; } document.body.dataset.view = S.view;
+  if (S.view === 'pdf') { if (!flat) { flat = wire(new Flat($('flat'))); flat.onpage = () => B && arrived(flat.k); flat.onneed = () => B && load(flat.k); } stage = flat; }
+  else try { three ??= wire(new Stage($('stage'))); stage = three; } catch (e) { console.error(e); S.view = 'pdf'; toast('Questo computer non riesce a mostrare il libro in 3D: uso la vista solo PDF.', 6000); return show(); }
+  P.plain = !!stage.flat; b.page = page; stage.active = true; stage.setBook({ aspect: b.aspect, pages: P.n, color: b.color }); paint(); stage.side = page % 2 ? 1 : -1; const k = page >> 1; stage.view.x = stage.center(); stage.spread(k, p => P.rec(p), page); P.refresh(); load(k);
+}
+function setView(v) { S.view = v; look(); db.put('kv', 'look', S).catch(fail); }
 function closeBook() { if (!B) return; stopRec(); closeMemo(); stage.finish(); save(true); searchRun++; const { P } = B; sweep(B.b, P.ann); B = null; stage.active = false; P.close(); document.body.dataset.mode = 'shelf'; $('q').value = ''; setTool(null); mode(); shelf(); }
 let st; function save(now) { clearTimeout(st); if (!B) return; const { b, P } = B, go = () => { db.put('books', b.id, b).catch(fail); db.put('ann', b.id, P.ann).catch(fail); }; now ? go() : st = setTimeout(go, 500); }
 const fail = e => { console.error(e); toast('Non riesco a salvare: spazio del browser esaurito?'); };
 addEventListener('pagehide', () => save(true)); document.addEventListener('visibilitychange', () => document.hidden && save(true));
-function load(k) { const h = stage.pageHeightPx() * 1.15, res = Math.min(matchMedia('(pointer:coarse)').matches ? 2400 : 3800, [1000, 1500, 2100, 2900, 3800].find(v => v >= h) || 3800), v = [2 * k + 1, 2 * k]; B.P.want(v, res); const near = [2 * k + 2, 2 * k + 3, 2 * k - 1, 2 * k - 2].filter(p => p > 0 && p <= B.P.n); B.P.queue.push(...near.map(p => [p, Math.min(res, 1500)])); for (const p of v) if (p > 0 && p <= B.P.n) B.P.text(p).catch(() => { }); }
+function load(k) { if (stage.flat) { const v = stage.list(), h = stage.pageHeightPx(); B.P.want(v, Math.min(matchMedia('(pointer:coarse)').matches ? 2400 : 3800, [1000, 1500, 2100, 2900, 3800].find(x => x >= h) || 3800)); for (const p of v) B.P.text(p).catch(() => { }); return; }
+  const h = stage.pageHeightPx() * 1.15, res = Math.min(matchMedia('(pointer:coarse)').matches ? 2400 : 3800, [1000, 1500, 2100, 2900, 3800].find(v => v >= h) || 3800), v = [2 * k + 1, 2 * k]; B.P.want(v, res); const near = [2 * k + 2, 2 * k + 3, 2 * k - 1, 2 * k - 2].filter(p => p > 0 && p <= B.P.n); B.P.queue.push(...near.map(p => [p, Math.min(res, 1500)])); for (const p of v) if (p > 0 && p <= B.P.n) B.P.text(p).catch(() => { }); }
 const maxK = () => Math.floor(B.P.n / 2);
 const cur = () => stage.turn ? (stage.turn.goal ? stage.turn.to : stage.turn.from) : stage.k;
 function arrived(k) { if (!B) return; B.b.page = Math.max(1, Math.min(B.P.n, stage.single ? 2 * k + (stage.side > 0 ? 1 : 0) : 2 * k || 1)); load(k); mode(); save(); }
 function goK(k, side) { k = Math.max(0, Math.min(maxK(), k)); if (stage.single && side) stage.side = side; if (k === cur()) { stage.finish(); arrived(k); stage.dirty = true; return; } closeMemo(); stage.finish(); load(k); stage.flip(k, false, arrived); mode(); }
-const goPage = p => { p = Math.max(1, Math.min(B.P.n, p)); goK(Math.floor(p / 2), p % 2 ? 1 : -1); };
+const here = m => stage.single ? m.p === B.b.page : m.p >> 1 === cur();
+const goPage = (p, y) => { p = Math.max(1, Math.min(B.P.n, p)); if (stage.flat) { closeMemo(); stage.scrollTo(p, y ?? B.P.marks?.get(p)?.[0]?.[1]); return; } goK(Math.floor(p / 2), p % 2 ? 1 : -1); };
 function next(d) {
   if (stage.single) { const k = cur(), p = 2 * k + (stage.side > 0 ? 1 : 0) + d; if (p < 1 || p > B.P.n) return; stage.zoom > 1 && stage.pan.set(0, stage.pan.y); goPage(p); } else goK(cur() + d);
 }
-function makeStage() {
-  const s = new Stage($('stage')); s.still = matchMedia('(prefers-reduced-motion:reduce)').matches; const cv = s.cv, ptr = new Map(); let g = null, lastTap = 0, whAt = 0, zt;
+function wire(s) {
+  const cv = s.cv, ptr = new Map(); let g = null, lastTap = 0, whAt = 0, zt;
   const zoomed = () => { clearTimeout(zt); zt = setTimeout(() => { if (B) { load(cur()); mode(); } }, 220); mode(); };
   s.zoomed = zoomed;
-  const page = h => 2 * s.k + (h.right ? 1 : 0);
+  const page = h => h.p ?? 2 * s.k + (h.right ? 1 : 0);
   cv.addEventListener('pointerdown', e => {
-    if (!B || e.button) return; closePops(); closeMemo(); try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (!B || e.button) return; if (s.flat) { const r = cv.getBoundingClientRect(); if (e.clientX - r.left > cv.clientWidth || e.clientY - r.top > cv.clientHeight) return; } closePops(); closeMemo(); try { cv.setPointerCapture(e.pointerId); } catch { } ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptr.size === 2) { cancelInk(); if (g?.t === 'turn') s.release(false); const [a, b] = [...ptr.values()]; g = { t: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: s.zoom, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
     if (ptr.size > 2) return;
     const h = s.turn ? null : s.pick(e.clientX, e.clientY);
@@ -115,15 +124,15 @@ function makeStage() {
     if (!ptr.has(e.pointerId) || !g || !B) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (g.t === 'pinch') { if (ptr.size < 2) return; const [a, b] = [...ptr.values()], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; s.zoomTo(g.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / g.d, ...m); if (s.zoom > 1) s.panBy(m[0] - g.m[0], m[1] - g.m[1]); g.m = m; zoomed(); return; }
     if (g.t === 'ink') {
-      const r = B.P.rec(g.p), l = r.live; if (!l) return; if (l.r) { const h = s.pick(e.clientX, e.clientY); if (h && h.right === g.right) { const c = B.P.caret(g.p, h.x, h.y, 9); if (c !== null && c !== g.c) { g.c = c; Object.assign(l, B.P.range(g.p, g.a, c)); B.P.compose(r); } } return; } const mk = TEXT.includes(tool);
-      for (const c of (e.getCoalescedEvents?.() || []).concat(e)) { const h = s.pick(c.clientX, c.clientY); if (!h || h.right !== g.right) continue; const q = l.p.at(-1); if (Math.hypot(h.x - q[0], h.y - q[1]) > .0012) l.p.push([+h.x.toFixed(4), +h.y.toFixed(4)]); }
+      const r = B.P.rec(g.p), l = r.live; if (!l) return; if (l.r) { const h = s.pick(e.clientX, e.clientY); if (h && page(h) === g.p) { const c = B.P.caret(g.p, h.x, h.y, 9); if (c !== null && c !== g.c) { g.c = c; Object.assign(l, B.P.range(g.p, g.a, c)); B.P.compose(r); } } return; } const mk = TEXT.includes(tool);
+      for (const c of (e.getCoalescedEvents?.() || []).concat(e)) { const h = s.pick(c.clientX, c.clientY); if (!h || page(h) !== g.p) continue; const q = l.p.at(-1); if (Math.hypot(h.x - q[0], h.y - q[1]) > .0012) l.p.push([+h.x.toFixed(4), +h.y.toFixed(4)]); }
       if (mk) { const a = l.p[0], b = l.p.at(-1); if (Math.abs(b[1] - a[1]) < Math.max(.018, Math.abs(b[0] - a[0]) * .12)) { l.view = [a, [b[0], a[1]]]; } else l.view = null; }
       if (l.view) { const raw = l.p; l.p = l.view; B.P.compose(r); l.p = raw; } else B.P.compose(r); return;
     }
     if (g.t === 'erase') { const h = s.pick(e.clientX, e.clientY); if (h && page(h) === g.p) erase(h); return; }
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.t === 'maybe' && Math.hypot(dx, dy) > 7) {
-      if (s.zoom > 1.02) g.t = 'pan';
+      if (s.flat || s.zoom > 1.02) g.t = 'pan';
       else if (Math.abs(dx) > Math.abs(dy)) {
         const dir = dx < 0 ? 1 : -1;
         if (s.single) g.t = 'swipe'; else { const k = cur() + dir; if (k < 0 || k > maxK()) { g = null; return; } s.finish(); load(k); s.flip(k, true, arrived); g.t = 'turn'; g.dir = dir; }
@@ -143,20 +152,20 @@ function makeStage() {
       const hp = q.h && page(q.h), o = hp && (B.P.ann[hp] || []).findLast(a => { if (hits(a, q.h.x, q.h.y, .006)) return true; const [x, y] = B.P.badgeAt(a, hp); return noted(a) && Math.hypot(q.h.x - x, q.h.y - y) < .022; }), bm = hp && B.P.bookmark(hp);
       if (bm && onRibbon(q.h.x, q.h.y, B.P.aspect, q.h.right)) memo(bm, hp, e.clientX, e.clientY + 20); else if (o) memo(o, hp, e.clientX, e.clientY + 20);
       else if (e.timeStamp - lastTap < 320) { lastTap = 0; toggleZoom(e.clientX, e.clientY); }
-      else { lastTap = e.timeStamp; if (s.zoom === 1 && !tool) { const f = q.h ? q.h.x / s.spec.w : -1, edge = q.h && (q.h.right ? f > .8 ? 1 : 0 : f < .2 ? -1 : 0); if (edge) { lastTap = 0; next(edge); } } }
+      else { lastTap = e.timeStamp; if (s.zoom === 1 && !tool && !s.flat) { const f = q.h ? q.h.x / s.spec.w : -1, edge = q.h && (q.h.right ? f > .8 ? 1 : 0 : f < .2 ? -1 : 0); if (edge) { lastTap = 0; next(edge); } } }
     }
     g = null;
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', e => {
-    e.preventDefault(); if (!B) return; const m = e.deltaMode ? 30 : 1;
+    if (s.flat && !e.ctrlKey && !e.metaKey) return; e.preventDefault(); if (!B) return; const m = e.deltaMode ? 30 : 1;
     if (e.ctrlKey || e.metaKey) { s.zoomTo(s.zoom * Math.exp(-e.deltaY * m * .004), e.clientX, e.clientY); zoomed(); }
     else if (s.zoom > 1.02) s.panBy(-e.deltaX * m, -e.deltaY * m);
     else { const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (Math.abs(d) * m > 12 && performance.now() - whAt > 420) { whAt = performance.now(); next(Math.sign(d)); } }
   }, { passive: false });
   return s;
 }
-function toggleZoom(x, y) { if (stage.zoom > 1.02) stage.zoomTo(1); else { if (x === undefined) { x = innerWidth * (stage.single ? .5 : .28); y = innerHeight * .2; } stage.zoomTo(stage.single ? 2 : 1.9, x, y); } stage.zoomed(); }
+function toggleZoom(x, y) { if (Math.abs(stage.zoom - 1) > .02) stage.zoomTo(1); else { if (x === undefined) { x = innerWidth * (stage.single ? .5 : .28); y = innerHeight * .2; } stage.zoomTo(stage.single ? 2 : 1.9, x, y); } stage.zoomed(); }
 function commit(op, done) { const a = B.P.ann, l = a[op.p] || []; if (!done) a[op.p] = l.filter(s => !op.del.includes(s)).concat(op.add); B.undo.push(op); B.redo = []; B.P.compose(B.P.rec(op.p)); mode(); save(); }
 function history(from, to, back) { const op = B?.[from].pop(); if (!op) return; const [add, del] = back ? [op.del, op.add] : [op.add, op.del], a = B.P.ann; a[op.p] = (a[op.p] || []).filter(s => !del.includes(s)).concat(add); B[to].push(op); B.P.compose(B.P.rec(op.p)); const k = Math.floor(op.p / 2); if (k !== cur()) goPage(op.p); mode(); save(); }
 
@@ -171,21 +180,23 @@ const TI = {
 };
 for (const t in TI) { const b = el('button', { title: TI[t][0], onclick: () => setTool(tool === t ? null : t) }); b.dataset.t = t; b.setAttribute('aria-label', TI[t][0]); b.innerHTML = `<svg viewBox="0 0 28 88">${TI[t][1]}</svg>`; $('tools').append(b); }
 const TEXT = ['yellow', 'pink', 'under'];
-function setTool(t) { tool = t; $('tools').childNodes.forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); $('stage').classList.toggle('draw', !!t); }
+function setTool(t) { tool = t; $('tools').childNodes.forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); $('reader').classList.toggle('draw', !!t); }
 function mode() {
   const r = !!B; document.querySelectorAll('.r').forEach(e => e.hidden = !r); document.querySelectorAll('.s').forEach(e => e.hidden = r); $('tray').hidden = !r; $('name').hidden = !r; $('toc').title = r ? 'Indice e segnalibri' : 'Tutti i libri';
   if (!r) return; const k = cur(), n = B.P.n, a = 2 * k, b = 2 * k + 1; $('name').textContent = B.b.title;
   $('pg').textContent = stage.single ? `${stage.side > 0 ? Math.min(b, n) : Math.max(a, 1)} / ${n}` : a < 1 ? `1 di ${n}` : b > n ? `${a}` : `${a}–${b}`;
-  $('undo').disabled = !B.undo.length; $('redo').disabled = !B.redo.length; $('zoom').setAttribute('aria-pressed', stage.zoom > 1.02); $('mark').setAttribute('aria-pressed', B.b.marks.some(m => m.p >> 1 === k)); side();
+  $('undo').disabled = !B.undo.length; $('redo').disabled = !B.redo.length; $('zoom').setAttribute('aria-pressed', stage.zoom > 1.02); $('mark').setAttribute('aria-pressed', B.b.marks.some(here)); const v = $('view'); setIco(v, stage.flat ? 'book' : 'sheet'); v.title = stage.flat ? 'Vista libro (V)' : 'Solo PDF (V)'; v.setAttribute('aria-label', v.title); side();
 }
+const paint = () => { three?.setLook({ light: S.light, table: ROOMS[S.room][1], bright: +S.bright, win: S.win === 'si' }); if (three) { three.fast = S.turn === 'rapida'; three.still = S.turn === 'nessuna' || matchMedia('(prefers-reduced-motion:reduce)').matches; } };
 function look() {
-  document.documentElement.style.setProperty('--room', ROOMS[S.room][0]); document.body.classList.toggle('lt', S.room === 'chiara'); stage?.setLook({ light: S.light, table: ROOMS[S.room][1], bright: +S.bright }); if (stage) { stage.fast = S.turn === 'rapida'; stage.still = S.turn === 'nessuna' || matchMedia('(prefers-reduced-motion:reduce)').matches; } if (B && (B.P.paper !== S.paper || B.P.ghost !== (S.ghost === 'si'))) { B.P.paper = S.paper; B.P.ghost = S.ghost === 'si'; B.P.refresh(); }
+  document.body.dataset.view = S.view; if (B && !!stage.flat !== (S.view === 'pdf')) { stopRec(); closeMemo(); show(); mode(); stage.cv.focus({ preventScroll: true }); }
+  document.documentElement.style.setProperty('--room', ROOMS[S.room][0]); document.body.classList.toggle('lt', S.room === 'chiara'); paint(); if (B && (B.P.paper !== S.paper || B.P.ghost !== (S.ghost === 'si'))) { B.P.paper = S.paper; B.P.ghost = S.ghost === 'si'; B.P.refresh(); }
   const seg = (id, o, key) => $(id).replaceChildren(...Object.entries(o).map(([k, v]) => { const b = el('button', { textContent: typeof v === 'string' ? v : '', title: k, onclick: () => { S[key] = k; look(); db.put('kv', 'look', S).catch(fail); } }); if (typeof v !== 'string') { b.style.background = v[0]; b.setAttribute('aria-label', k); } b.setAttribute('aria-pressed', S[key] === k); return b; }));
-  seg('l-light', { giorno: 'Giorno', finestra: 'Finestra', sera: 'Sera', candela: 'Candela' }, 'light'); seg('l-paper', { bianca: 'Bianca', avorio: 'Avorio', antica: 'Antica' }, 'paper'); seg('l-ghost', { si: 'Sì', no: 'No' }, 'ghost'); seg('l-turn', { animata: 'Animata', rapida: 'Rapida', nessuna: 'Nessuna' }, 'turn'); seg('l-room', ROOMS, 'room'); $('bright').value = S.bright;
+  seg('l-view', { libro: 'Libro', pdf: 'Solo PDF' }, 'view'); seg('l-win', { si: 'Sì', no: 'No' }, 'win'); seg('l-light', { giorno: 'Giorno', sera: 'Sera', candela: 'Candela' }, 'light'); seg('l-paper', { bianca: 'Bianca', avorio: 'Avorio', antica: 'Antica' }, 'paper'); seg('l-ghost', { si: 'Sì', no: 'No' }, 'ghost'); seg('l-turn', { animata: 'Animata', rapida: 'Rapida', nessuna: 'Nessuna' }, 'turn'); seg('l-room', ROOMS, 'room'); $('bright').value = S.bright;
 }
-$('bright').oninput = e => { S.bright = +e.target.value; stage?.setLook({ light: S.light, table: ROOMS[S.room][1], bright: S.bright }); }; $('bright').onchange = () => db.put('kv', 'look', S).catch(fail);
+$('bright').oninput = e => { S.bright = +e.target.value; paint(); }; $('bright').onchange = () => db.put('kv', 'look', S).catch(fail);
 const closePops = () => { $('lightpop').hidden = true; if (innerWidth < 900) $('side').hidden = true; };
-function row(label, p, d = 0) { const b = el('button', { onclick: () => { goPage(p); if (innerWidth < 900) $('side').hidden = true; } }, el('span', { textContent: label }), el('em', { textContent: p || '' })); b.style.paddingLeft = 10 + d * 16 + 'px'; b.disabled = !p; return b; }
+function row(label, p, d = 0, y) { const b = el('button', { onclick: () => { goPage(p, y); if (innerWidth < 900) $('side').hidden = true; } }, el('span', { textContent: label }), el('em', { textContent: p || '' })); b.style.paddingLeft = 10 + d * 16 + 'px'; b.disabled = !p; return b; }
 function side() {
   if ($('side').hidden) return; const L = $('list'), msg = t => el('p', { textContent: t });
   if (!B) { $('q').hidden = $('tabs').hidden = true; L.replaceChildren(...books.map((b, i) => { const e = el('button', { className: i === sel ? 'on' : '', onclick: () => { sel = i; $('side').hidden = true; shelf(); } }, el('span', { textContent: b.title }), el('em', { textContent: b.pages + ' pag.' })); return e; })); return; }
@@ -208,14 +219,14 @@ $('dlg').onclick = e => { if (e.target === $('dlg')) $('dlg').close(); };
 const btn = (t, f, q) => el('button', { className: 'btn' + (q ? ' q' : ''), textContent: t, onclick: f });
 function details() {
   const b = B?.b || books[sel]; if (!b) return; const t = el('input', { type: 'text', value: b.title }), a = el('input', { type: 'text', value: b.author }), D = $('dlg');
-  const keys = el('dl'); for (const [k, v] of [['← →', 'volta pagina (o trascinala)'], ['Doppio clic, Z', 'avvicina la pagina'], ['Ctrl + rotella', 'ingrandimento libero'], ['1 – 6', 'penna, matita, due evidenziatori, sottolinea, gomma'], ['B', 'segnalibro'], ['R', 'registra una nota vocale, R per finire'], ['F', 'schermo intero']]) keys.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  const keys = el('dl'); for (const [k, v] of [['← →', 'volta pagina (o trascinala)'], ['Doppio clic, Z', 'avvicina la pagina'], ['Ctrl + rotella', 'ingrandimento libero'], ['1 – 6', 'penna, matita, due evidenziatori, sottolinea, gomma'], ['B', 'segnalibro'], ['R', 'registra una nota vocale, R per finire'], ['V', 'passa da libro a solo PDF'], ['F', 'schermo intero']]) keys.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
   dialog(el('h2', { textContent: 'Il libro' }), el('label', {}, 'Titolo', t), el('label', {}, 'Autore', a), keys, el('div', { className: 'acts' },
     btn('Salva', () => { b.title = t.value.trim() || b.title; b.author = a.value.trim(); db.put('books', b.id, b).catch(fail); D.close(); mode(); shelf(); }), btn('Scarica il PDF', async () => { const u = URL.createObjectURL(await db.get('files', b.id)); el('a', { href: u, download: b.title.replace(/[\\/:*?"<>|]/g, ' ') + '.pdf' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }, 1),
     btn('Togli dallo scaffale', () => dialog(el('h2', { textContent: `Togliere «${b.title}»?` }), el('p', { textContent: 'Si cancellano da questo browser la copia del PDF, le tue annotazioni e le note vocali. Il file originale resta dov’è.' }), el('div', { className: 'acts' }, btn('Togli', async () => { D.close(); if (B) closeBook(); for (const s of ['books', 'files', 'ann']) await db.del(s, b.id); for (const k of await db.keys('files')) if (k.startsWith(`voce:${b.id}:`)) await db.del('files', k); books = books.filter(x => x.id !== b.id); shelf(); }), btn('Annulla', () => D.close(), 1))), 1)));
 }
 function askPage() { const i = el('input', { type: 'text', inputMode: 'numeric', value: B.b.page }), go = () => { const p = parseInt(i.value); $('dlg').close(); if (p) goPage(p); }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; dialog(el('h2', { textContent: 'Vai a pagina' }), el('label', {}, `Da 1 a ${B.P.n}`, i), el('div', { className: 'acts' }, btn('Vai', go))); i.select(); }
 function flag() {
-  const k = cur(); let m = B.b.marks.find(m => m.p >> 1 === k); stage.finish();
+  const k = cur(); let m = B.b.marks.find(here); stage.finish();
   if (!m) { m = { p: stage.single ? B.b.page : Math.min(B.P.n, 2 * k + 1) }; B.b.marks.push(m); B.b.marks.sort((a, b) => a.p - b.p); redraw(m.p); mode(); save(); }
   const r = $('mark').getBoundingClientRect(); memo(m, m.p, r.left, r.bottom + 12);
 }
@@ -237,7 +248,7 @@ function voice(v, ondel) {
   bar.onclick = e => { if (playing?.b === b) { const r = bar.getBoundingClientRect(); playing.a.currentTime = (e.clientX - r.left) / r.width * v.d; } };
   return el('div', { className: 'vo' }, b, bar, t, ...(ondel ? [ico('bin', 'Elimina la nota vocale', ondel, 'x')] : [el('span', { textContent: ' ' })]));
 }
-function item(o, p, label) { const d = el('div', { className: 'it' }, row(label, p)); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note })); for (const v of o.v || []) d.append(voice(v)); return d; }
+function item(o, p, label) { const d = el('div', { className: 'it' }, row(label, p, 0, o.r ? o.r[0][1] : o.p?.[0]?.[1])); if (o.note && o.note !== label) d.append(el('p', { textContent: o.note })); for (const v of o.v || []) d.append(voice(v)); return d; }
 function memo(o, p, x, y) { stopRec(); closeMemo(); M = { o, p, x, y }; paintMemo(); }
 function paintMemo() {
   const { o, p, x, y } = M, m = $('memo'), bm = B.b.marks.includes(o); m.hidden = false; hush();
@@ -249,10 +260,11 @@ function paintMemo() {
   const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; m.style.top = Math.max(64, y + h > innerHeight - 84 ? y - h - 70 : y) + 'px';
 }
 function closeMemo() { if (!M) return; stopRec(); const { o } = M; if (o.note !== undefined) { o.note = o.note.trim(); if (!o.note) delete o.note; } M = null; hush(); if ($('memo').contains(document.activeElement)) stage.cv.focus({ preventScroll: true }); $('memo').hidden = true; side(); }
+let asking = false; // in attesa del permesso per il microfono
 async function record() {
-  if (!M || R) return; const to = M, book = B; hush(); let stream;
+  if (!M || R || asking) return; const to = M, book = B; hush(); let stream;
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Questo browser non permette di registrare da qui. Prova con Chrome o Edge.');
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { console.warn(e.name); return toast(e.name === 'NotFoundError' ? 'Non trovo un microfono collegato.' : 'Il microfono è bloccato: consentilo dall’icona accanto all’indirizzo, poi riprova.', 6000); }
+  asking = true; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { console.warn(e.name); return toast(e.name === 'NotFoundError' ? 'Non trovo un microfono collegato.' : 'Il microfono è bloccato: consentilo dall’icona accanto all’indirizzo, poi riprova.', 6000); } finally { asking = false; }
   if (M !== to || B !== book || R) return stream.getTracks().forEach(t => t.stop());
   const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t)), mr = new MediaRecorder(stream, { ...(type && { mimeType: type }), audioBitsPerSecond: 48000 }), bits = [], t0 = performance.now(), ac = new AudioContext(), an = ac.createAnalyser(), buf = new Uint8Array(an.fftSize = 512); ac.createMediaStreamSource(stream).connect(an);
   const me = R = { mr, drop: false, end: 0 }; mr.ondataavailable = e => e.data.size && bits.push(e.data);
@@ -268,7 +280,30 @@ function stopRec(drop) { if (!R || R.mr.state === 'inactive') return; R.drop = d
 // Alla chiusura del libro elimina gli audio che nessun segno usa più.
 async function sweep(b, ann) { const used = JSON.stringify([ann, b.marks]), now = Date.now(); for (const k of await db.keys('files')) if (k.startsWith(`voce:${b.id}:`) && !used.includes(k) && now - parseInt(k.split(':')[2], 36) > 60000) await db.del('files', k); }
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => { });
-const on = { back: closeBook, toc: () => openSide(), find: () => openSide(true), name: details, info: details, add: () => $('file').click(), add2: () => $('file').click(), mark: flag, light: () => { $('lightpop').hidden = !$('lightpop').hidden; }, full, prev: () => next(-1), next: () => next(1), pg: askPage, undo: () => history('undo', 'redo', true), redo: () => history('redo', 'undo', false), zoom: () => toggleZoom() };
+/* ---------- backup ---------- */
+const mb = n => n > 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB', many = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+let copying = false;
+async function backup() {
+  if (copying) return; copying = true; $('dlg').close(); toast('Preparo il backup…', 0);
+  try {
+    const r = await exportAll(S, (i, n) => toast(`Preparo il backup, ${i + 1} di ${n}…`, 0)), u = URL.createObjectURL(r.blob), d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    el('a', { href: u, download: `Leggio backup ${day}.zip` }).click(); setTimeout(() => URL.revokeObjectURL(u), 120000); await db.put('kv', 'backup', Date.now()); toast(`Backup pronto: ${many(r.books, 'libro', 'libri')}, ${many(r.voices, 'registrazione', 'registrazioni')}, ${mb(r.blob.size)}. Lo trovi nei download.`, 8000);
+  } catch (e) { console.error(e); toast(e.message === 'troppo grande' ? 'Lo scaffale supera i 4 GB: togli qualche libro e riprova.' : 'Non riesco a creare il backup.', 7000); } finally { copying = false; }
+}
+async function restore(file) {
+  if (copying) return; copying = true; $('dlg').close(); toast('Leggo il backup…', 0);
+  try {
+    const r = await importAll(file, (i, n) => toast(`Ripristino il libro ${i + 1} di ${n}…`, 0)), ok = { light: ['giorno', 'sera', 'candela'], paper: ['bianca', 'avorio', 'antica'], room: Object.keys(ROOMS), ghost: ['si', 'no'], turn: ['animata', 'rapida', 'nessuna'], view: ['libro', 'pdf'], win: ['si', 'no'] };
+    for (const k in ok) if (ok[k].includes(r.look[k])) S[k] = r.look[k]; if (r.look.bright >= .6 && r.look.bright <= 1.4) S.bright = r.look.bright; await db.put('kv', 'look', S);
+    books = (await db.all('books')).sort((a, b) => a.at - b.at); look(); shelf(); side(); toast(`Ripristino finito: ${many(r.added, 'libro aggiunto', 'libri aggiunti')}, ${many(r.merged, 'già presente e unito', 'già presenti e uniti')}, ${many(r.voices, 'registrazione', 'registrazioni')}.${r.bad.length ? ' Non recuperati: ' + r.bad.join(', ') + '.' : ''}`, 9000);
+  } catch (e) { console.warn(e.message); books = (await db.all('books')).sort((a, b) => a.at - b.at); shelf(); toast(e.name === 'QuotaExceededError' ? 'Spazio del browser esaurito: il ripristino si è fermato a metà. Libera spazio e riprova.' : 'Questo file non è un backup di Leggio, oppure è danneggiato.', 8000); } finally { copying = false; }
+}
+async function backupBox() {
+  const at = await db.get('kv', 'backup'); dialog(el('h2', { textContent: 'Backup' }), el('p', { textContent: 'Salva in un solo file zip tutti i libri, i segni, i segnalibri, le note scritte, le registrazioni e le impostazioni. I PDF e gli audio si aprono anche senza Leggio.' }), el('p', { textContent: 'Per passare a un altro dispositivo, apri lì Leggio e ripristina il file. I libri che ci sono già vengono uniti, non sostituiti.' }),
+    el('p', { textContent: at ? 'Ultimo backup: ' + new Date(at).toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' }) + '.' : 'Non hai ancora fatto un backup da questo browser.' }), el('div', { className: 'acts' }, btn('Salva backup', backup), btn('Ripristina da un file', () => $('zip').click(), 1)));
+}
+$('zip').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
+const on = { backup: backupBox, view: () => setView(S.view === 'pdf' ? 'libro' : 'pdf'), back: closeBook, toc: () => openSide(), find: () => openSide(true), name: details, info: details, add: () => $('file').click(), add2: () => $('file').click(), mark: flag, light: () => { $('lightpop').hidden = !$('lightpop').hidden; }, full, prev: () => next(-1), next: () => next(1), pg: askPage, undo: () => history('undo', 'redo', true), redo: () => history('redo', 'undo', false), zoom: () => toggleZoom() };
 for (const k in on) $(k).onclick = on[k];
 $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
 addEventListener('keydown', e => {
@@ -278,14 +313,15 @@ addEventListener('keydown', e => {
   if (!B) { if (k === 'arrowright') step(1); else if (k === 'arrowleft') step(-1); else if (k === 'enter' && e.target === document.body && books[sel]) openBook(books[sel]); return; }
   if (c) { if (k === 'z') { e.preventDefault(); e.shiftKey ? on.redo() : on.undo(); } else if (k === 'y') { e.preventDefault(); on.redo(); } return; } if (e.altKey) return;
   const t = Object.keys(TI)['123456'.indexOf(k)]; if (t) setTool(tool === t ? null : t);
+  else if (stage.flat && ['arrowdown', 'arrowup', 'pagedown', 'pageup', ' '].includes(k) && !(k === ' ' && e.target.matches('button'))) { e.preventDefault(); const u = k === 'arrowup' || k === 'pageup' || e.shiftKey; stage.cv.scrollBy({ top: (u ? -1 : 1) * (k.startsWith('arrow') ? 90 : stage.cv.clientHeight * .85) }); }
   else if (['arrowright', 'pagedown'].includes(k) || (k === ' ' && !e.target.matches('button'))) { e.preventDefault(); next(1); } else if (['arrowleft', 'pageup'].includes(k)) { e.preventDefault(); next(-1); }
-  else if (k === 'home') goPage(1); else if (k === 'end') goPage(B.P.n); else if (k === 'b') flag(); else if (k === 'r') { if (R) stopRec(); else { if (!M) flag(); record(); } } else if (k === 'f') full(); else if (k === 'z') toggleZoom();
+  else if (k === 'home') goPage(1); else if (k === 'end') goPage(B.P.n); else if (k === 'b') flag(); else if (k === 'r') { if (R) stopRec(); else { if (!M) flag(); record(); } } else if (k === 'f') full(); else if (k === 'v') on.view(); else if (k === 'z') toggleZoom();
 });
 let dg = 0; addEventListener('dragenter', e => { e.preventDefault(); if (e.dataTransfer?.types.includes('Files')) { dg++; $('drop').hidden = false; } }); addEventListener('dragover', e => e.preventDefault()); addEventListener('dragleave', () => { if (--dg <= 0) { dg = 0; $('drop').hidden = true; } });
-addEventListener('drop', e => { e.preventDefault(); dg = 0; $('drop').hidden = true; const f = [...e.dataTransfer.files]; if (f.length) { closeBook(); addFiles(f); } });
+addEventListener('drop', e => { e.preventDefault(); dg = 0; $('drop').hidden = true; const f = [...e.dataTransfer.files]; if (f.length) { closeBook(); const z = f.find(x => /\.zip$/i.test(x.name)); z ? restore(z) : addFiles(f); } });
 addEventListener('resize', () => { shelf(); if (B) { stage.resize(); mode(); stage.zoomed(); } });
 (async () => {
-  await db.openStore(); S = { ...S, ...await db.get('kv', 'look') }; if (!ROOMS[S.room]) S.room = 'bordeaux'; books = (await db.all('books')).sort((a, b) => a.at - b.at); look(); mode(); shelf();
+  await db.openStore(); S = { ...S, ...await db.get('kv', 'look') }; if (S.light === 'finestra') { S.light = 'giorno'; S.win = 'si'; } if (!ROOMS[S.room]) S.room = 'bordeaux'; books = (await db.all('books')).sort((a, b) => a.at - b.at); look(); mode(); shelf();
   if (!books.length && !await db.get('kv', 'sample')) { const s = Uint8Array.from(atob($('sample').textContent), c => c.charCodeAt(0)); await addFiles([new File([s], 'Pinocchio.pdf', { type: 'application/pdf' })], true); await db.put('kv', 'sample', true); }
   if (!db.persistent) toast('Il browser blocca l’archivio locale: i libri resteranno solo finché questa finestra è aperta.', 9000);
   document.fonts?.ready.then(shelf);

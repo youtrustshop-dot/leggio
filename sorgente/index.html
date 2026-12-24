@@ -22,7 +22,9 @@ header{position:fixed;z-index:5;inset:10px 12px auto;display:flex;justify-conten
 #shelf,#reader{position:fixed;inset:0}#reader{transition:opacity .35s}#shelf{transition:opacity .3s,transform .45s;overflow:hidden;background:linear-gradient(180deg,color-mix(in oklab,var(--room) 72%,#000),color-mix(in oklab,var(--room) 92%,#000) 55%,color-mix(in oklab,var(--room) 55%,#000))}
 body[data-mode=read] #shelf{opacity:0;transform:scale(1.08);pointer-events:none;visibility:hidden;transition:opacity .3s,transform .45s,visibility 0s .4s}body[data-mode=shelf] #reader{opacity:0;pointer-events:none;visibility:hidden}
 #stage{width:100%;height:100%;display:block;touch-action:none}
-#stage.draw{cursor:crosshair}
+#reader.draw #stage,#reader.draw #flat{cursor:crosshair;touch-action:none}
+#flat{position:absolute;inset:0;overflow:auto;background:#2d2b2a;touch-action:pan-x pan-y;outline:0;overscroll-behavior:contain;user-select:none}body.lt #flat{background:#e3e1dc}#flat>div{position:relative}#flat>div>div{position:absolute;background:#fff;box-shadow:0 2px 12px #0005}#flat canvas{width:100%;height:100%;display:block}
+body[data-view=pdf] #stage,body[data-view=libro] #flat{display:none}body[data-view=pdf][data-mode=read] .only3{display:none}
 /* scaffale */
 #titles{position:absolute;z-index:2;pointer-events:none;top:calc(var(--floor) - var(--bh) - min(17vh,150px));left:0;right:0;height:min(15vh,130px);display:flex;justify-content:center;align-items:center;font-family:var(--big);white-space:nowrap;gap:4vw;padding-inline:4vw}
 #titles h1{margin:0;font-weight:400;font-size:var(--ts,64px);line-height:1.15;flex:none;max-width:92vw;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.02em;padding:.05em 0}
@@ -56,7 +58,7 @@ textarea{width:100%;font:inherit;color:inherit;background:#0005;border:0;border-
 .rec{display:flex;align-items:center;justify-content:center;gap:10px;min-height:46px;border-radius:23px;background:var(--ink);color:var(--on);width:100%;padding:0 16px}.rec::before{content:"";width:13px;height:13px;border-radius:50%;background:#c0281c;flex:none}.rec.on{background:#c0281c;color:#fff}.rec.on::before{border-radius:3px;background:#fff}.rec meter{display:none}.rec s{text-decoration:none;flex:1;height:18px;border-radius:9px;background:linear-gradient(90deg,#fff var(--lv,0%),#fff3 0)}
 #memo .acts{margin:0;justify-content:space-between}#memo .acts button{min-height:40px;padding:4px 12px;color:var(--dim)}#memo .acts button:hover{color:var(--ink)}
 .it{padding:4px 0 10px}.it .vo,.it>p{margin:0 10px 6px}#list .it>p{color:var(--ink)}
-#lightpop{top:70px;right:12px;width:min(352px,calc(100vw - 24px))}.pop h2{font:500 15px var(--serif);color:var(--dim);margin:14px 0 8px}.pop h2:first-child{margin-top:0}
+#lightpop{top:70px;right:12px;width:min(352px,calc(100vw - 24px))}.pop h2{font:500 15px var(--serif);color:var(--dim);margin:14px 0 8px}.pop>h2:first-child{margin-top:0}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#0004;border-radius:22px;padding:3px}.seg button{min-height:40px;border-radius:20px}.seg [aria-pressed=true]{background:var(--ink);color:var(--on)}
 .sw{display:flex;gap:12px}.sw button{width:44px;height:44px;border-radius:50%;border:2px solid #fff3}.sw [aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px var(--bar),0 0 0 5px var(--ink)}
 input[type=range]{width:100%;accent-color:var(--hot);height:32px}
@@ -67,7 +69,7 @@ dialog{border:0;color:var(--ink);background:var(--bar);border-radius:22px;paddin
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}dt{color:var(--hot)}dd{margin:0}
 #toast{position:fixed;z-index:9;left:50%;top:74px;transform:translateX(-50%);background:var(--ink);color:var(--on);border-radius:22px;padding:10px 20px;max-width:calc(100vw - 32px);box-shadow:0 8px 24px #0007}
 #drop{position:fixed;inset:12px;z-index:8;border:3px dashed var(--hot);border-radius:24px;background:#000a;display:grid;place-content:center;font:400 44px var(--big);pointer-events:none}
-@media(max-width:760px){#name{display:none}#tray{padding:6px 4px}#tools{margin:-6px 2px}#tools button{width:36px}#tools svg{width:24px}#pg{min-width:58px;font-size:16px}#tray .ib{width:36px}#hint{display:none}#redo{display:none}}
+@media(max-width:760px){#name,#full{display:none}#tray{padding:6px 4px}#tools{margin:-6px 2px}#tools button{width:36px}#tools svg{width:24px}#pg{min-width:58px;font-size:16px}#tray .ib{width:36px}#hint{display:none}#redo{display:none}}
 @media(max-width:480px){#prev,#next{display:none}#tools button{width:33px}#tools svg{width:22px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -85,22 +87,22 @@ dialog{border:0;color:var(--ink);background:var(--bar);border-radius:22px;paddin
   <p id="hint"></p>
   <div id="empty" hidden><p>Lo scaffale è vuoto</p><button class="btn" id="add2">Aggiungi un PDF</button></div>
 </main>
-<section id="reader" aria-label="Libro aperto"><canvas id="stage" tabindex="0" aria-label="Pagine del libro"></canvas></section>
+<section id="reader" aria-label="Libro aperto"><canvas id="stage" tabindex="0" aria-label="Pagine del libro"></canvas><div id="flat" tabindex="0" aria-label="Pagine del PDF"><div></div></div></section>
 <header>
   <div class="cap"><button class="ib r" id="back" data-i="back" title="Torna allo scaffale (Esc)"></button><button class="ib" id="toc" data-i="list" title="Indice"></button><button class="ib r" id="find" data-i="find" title="Cerca nel libro (Ctrl+F)"></button></div>
   <button class="cap" id="name" title="Dettagli del libro"></button>
-  <div class="cap"><button class="ib s" id="add" data-i="plus" title="Aggiungi PDF"></button><button class="ib r" id="mark" data-i="flag" aria-pressed="false" title="Segnalibro (B)"></button><button class="ib" id="info" data-i="info" title="Dettagli del libro"></button><button class="ib" id="light" data-i="lamp" title="Luce e stanza"></button><button class="ib" id="full" data-i="full" title="Schermo intero (F)"></button></div>
+  <div class="cap"><button class="ib s" id="add" data-i="plus" title="Aggiungi PDF"></button><button class="ib s" id="backup" data-i="box" title="Backup"></button><button class="ib r" id="view" data-i="sheet" title="Solo PDF (V)"></button><button class="ib r" id="mark" data-i="flag" aria-pressed="false" title="Segnalibro (B)"></button><button class="ib" id="info" data-i="info" title="Dettagli del libro"></button><button class="ib" id="light" data-i="lamp" title="Luce e stanza"></button><button class="ib" id="full" data-i="full" title="Schermo intero (F)"></button></div>
 </header>
 <nav id="tray" hidden aria-label="Pagine e strumenti">
   <button class="ib" id="prev" data-i="left" title="Indietro (←)"></button><button id="pg" title="Vai a pagina"></button><button class="ib" id="next" data-i="right" title="Avanti (→)"></button>
   <div id="tools"></div>
   <button class="ib" id="undo" data-i="undo" title="Annulla (Ctrl+Z)"></button><button class="ib" id="redo" data-i="redo" title="Ripristina (Ctrl+Y)"></button><button class="ib" id="zoom" data-i="zoom" aria-pressed="false" title="Avvicina (Z)"></button>
 </nav>
-<aside class="pop" id="lightpop" hidden><h2>Luce</h2><div class="seg" id="l-light"></div><h2><label for="bright">Luminosità</label></h2><input type="range" id="bright" min=".6" max="1.4" step=".02"><h2>Carta</h2><div class="seg" id="l-paper"></div><h2>Retro del foglio in trasparenza</h2><div class="seg" id="l-ghost"></div><h2>Voltata</h2><div class="seg" id="l-turn"></div><h2>Stanza</h2><div class="sw" id="l-room"></div></aside>
+<aside class="pop" id="lightpop" hidden><h2>Vista</h2><div class="seg" id="l-view"></div><div class="only3"><h2>Luce</h2><div class="seg" id="l-light"></div><h2>Ombra della finestra</h2><div class="seg" id="l-win"></div><h2><label for="bright">Luminosità</label></h2><input type="range" id="bright" min=".6" max="1.4" step=".02"><h2>Carta</h2><div class="seg" id="l-paper"></div><h2>Retro del foglio in trasparenza</h2><div class="seg" id="l-ghost"></div><h2>Voltata</h2><div class="seg" id="l-turn"></div></div><h2>Stanza</h2><div class="sw" id="l-room"></div></aside>
 <aside class="pop" id="memo" hidden aria-label="Nota"></aside>
 <aside class="pop" id="side" hidden><input type="search" id="q" placeholder="Cerca nel libro" aria-label="Cerca nel libro"><div class="seg" id="tabs"></div><div id="list"></div></aside>
-<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div><div id="drop" hidden>Lascia qui i tuoi PDF</div>
-<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div><div id="drop" hidden>Lascia qui i tuoi PDF o un backup</div>
+<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden><input type="file" id="zip" accept=".zip,application/zip" hidden>
 <!--SCRIPTS-->
 </body>
 </html>
