@@ -1,0 +1,16 @@
+{
+  "name": "leggio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node sorgente/build.mjs"
+  },
+  "devDependencies": {
+    "three": "0.180.0",
+    "pdfjs-dist": "5.4.149",
+    "esbuild": "0.28.2",
+    "@fontsource/bodoni-moda": "5.3.1",
+    "@fontsource/spectral": "5.3.1"
+  }
+}

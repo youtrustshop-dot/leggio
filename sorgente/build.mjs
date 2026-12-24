@@ -1,0 +1,10 @@
+// npm install && npm run build  (oppure: node build.mjs [esempio.pdf] [uscita.html])
+import { createRequire } from 'node:module'; import fs from 'node:fs'; import path from 'node:path';
+const mods = process.env.NODE_PATH || path.join(import.meta.dirname, '..', 'node_modules'), { build } = createRequire(path.join(mods, 'x.js'))('esbuild'), here = import.meta.dirname, [, , sample = path.join(here, 'esempio.pdf'), out = path.join(here, '..', 'Leggio.html')] = process.argv;
+const pack = async e => (await build({ entryPoints: [e], bundle: true, minify: true, format: 'iife', write: false, nodePaths: [mods], target: 'es2022', logLevel: 'error', define: { 'import.meta.url': '"file:///x"' } })).outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+const [app, worker] = await Promise.all([pack(path.join(here, 'main.js')), pack(path.join(mods, 'pdfjs-dist/build/pdf.worker.min.mjs'))]);
+const assets = {}; for (const d of ['cmaps', 'standard_fonts', 'wasm']) for (const f of fs.readdirSync(path.join(mods, 'pdfjs-dist', d))) if (/\.(bcmap|pfb|ttf|wasm)$/.test(f)) assets[f] = fs.readFileSync(path.join(mods, 'pdfjs-dist', d, f), 'base64');
+const face = (fam, file, w, st) => `@font-face{font-family:"${fam}";font-weight:${w};font-style:${st};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(mods, '@fontsource', file), 'base64')})format("woff2")}`;
+const fonts = face('Bodoni Moda', 'bodoni-moda/files/bodoni-moda-latin-400-normal.woff2', 400, 'normal') + face('Bodoni Moda', 'bodoni-moda/files/bodoni-moda-latin-400-italic.woff2', 400, 'italic') + face('Spectral', 'spectral/files/spectral-latin-500-normal.woff2', 500, 'normal');
+const html = fs.readFileSync(path.join(here, 'index.html'), 'utf8').replace('/*FONTS*/', () => fonts).replace('<!--SCRIPTS-->', () => `<script type="text/plain" id="pdfworker">${worker}</script><script type="application/json" id="assets">${JSON.stringify(assets)}</script><script type="text/plain" id="sample">${fs.readFileSync(sample, 'base64')}</script><script>${app}</script>`);
+fs.writeFileSync(out, html); console.log((html.length / 1e6).toFixed(1) + ' MB');
